@@ -191,6 +191,9 @@ func exerciseCompatibility(delegate:Delegate) {
     expectRows(original)
     precondition(model.previewActions.isEmpty && model.previewPowerRequest==nil && model.previewStartupRequest==nil)
     controller.remove()
+    if original.supported, SystemInfo.revision != nil, SystemInfo.text("kern.bootsessionuuid") != nil {
+        model.exerciseSwitchReports()
+    }
     print("Passed runtime menu recovery, read-only override inspection, sheet sizing, dial preservation and wake checks.")
     fflush(stdout)
     exit(0)

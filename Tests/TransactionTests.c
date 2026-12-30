@@ -12,6 +12,7 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #ifdef NDEBUG
@@ -26,6 +27,7 @@ static Vector stock;
 static Values factory;
 static const Model *model;
 static int eppIndex;
+static uint64_t wake;
 static bool wrongBoard,virtualCPU,missingEPP;
 static const char *spoofModel;
 #define SHIFT_MOCK_BOARD
@@ -47,7 +49,8 @@ static struct {
     uint32_t version;
     unsigned opens, reads, writes, delays, reloads;
     int access;
-    unsigned failRead, failWrites, reloadDuringRead, changeOverrideAt;
+    unsigned failRead, failWrites, reloadDuringRead, changeOverrideAt, wakeAtRead;
+    bool overrideAtRegistration;
     bool frozenRevision,tableDrift,policyReload,override;
     bool ignoreWrite, partialWrite, drift, failSignalGuard, unprivileged;
     char out[256], err[512];
@@ -61,6 +64,13 @@ static void reset(void) {
 
 static int fakeSysctl(const char *key, void *value, size_t *len, void *newValue, size_t newLen) {
     assert(newValue == NULL && newLen == 0);
+    if (!strcmp(key,"kern.waketime")) {
+        struct timeval stamp={.tv_sec=(time_t)wake};
+        assert(*len>=sizeof(stamp));
+        *len=sizeof(stamp);
+        memcpy(value,&stamp,*len);
+        return 0;
+    }
     const char *s = NULL;
     int n = 0;
     #ifdef STARTUP_FIXTURE
@@ -119,9 +129,11 @@ static int fakeIoctl(int fd, unsigned long command, void *data) {
         *v = device.live;
         if (device.reads==device.reloadDuringRead) device.reloads++;
         if (device.reads==device.changeOverrideAt) device.override=!device.override;
+        if (device.reads==device.wakeAtRead) wake++;
         return 0;
     }
     assert(command == 0x20005807u && device.access == O_RDWR);
+    assert(!device.override);
     assert(!memcmp(v, &stock, offsetof(Vector, classes)));
     assert(!strcmp(v->vars[0].name, "epp") && !v->vars[0].type && v->vars[0].number <= 255);
     Variable zeros[15] = {0};
@@ -190,7 +202,10 @@ static int append(char *buf, size_t size, const char *format, ...) {
 #include "../Helper/SwitchStore.h"
 #elif !defined(SHIFT_BOOT_ONLY)
 #include "../Helper/StartupInstall.h"
-static bool launchJobControl(bool add) { (void)add; return true; }
+static bool launchJobControl(bool add) {
+    if (add && device.overrideAtRegistration) device.override=true;
+    return true;
+}
 #else
 #define access fakeReady
 #define sleep(n) ((void)(n))
@@ -382,6 +397,36 @@ int main(int argc, char **argv) {
     assert(!run("read",NULL) && !device.writes);
     reset(); device.changeOverrideAt=1;
     assert(!run("apply","185") && !device.writes);
+    // macOS can mask the same table without incrementing its counter.
+    // Never claim confirmation or write over a takeover on the final GET.
+    for (unsigned phase=2; phase<=4; phase++) {
+        reset(); device.wakeAtRead=phase;
+        assert(!run("apply","185") && !device.out[0]);
+        assert(device.writes==(phase==2 ? 0u : 1u));
+        reset(); device.changeOverrideAt=phase;
+        assert(!run("apply","185") && device.override && !device.out[0]);
+        assert(device.writes==(phase==2 ? 0u : 1u));
+        device.override=false;
+        assert(run("apply","185") && device.writes==1);
+        device.changeOverrideAt=device.reads+2;
+        assert(!run("apply","185") && device.override && device.writes==1);
+    }
+    reset(); device.changeOverrideAt=2;
+    assert(!run("reapply","185") && !device.writes);
+    reset(); device.changeOverrideAt=2;
+    assert(!run("restore",NULL) && !device.writes);
+    reset(); device.partialWrite=true; device.changeOverrideAt=4;
+    assert(!run("apply","185") && device.writes==1 && device.override && strstr(device.err,"Restart"));
+    // For the one-step check, do not replay values if macOS takes over
+    // before restoration, or adopt a different revision from the final GET.
+    for (unsigned phase=5; phase<=7; phase++) {
+        reset(); device.changeOverrideAt=phase;
+        assert(!run("check",NULL) && device.override && !device.out[0]);
+        assert(device.writes==(phase==5 ? 1u : 2u));
+        reset(); device.reloadDuringRead=phase;
+        assert(!run("check",NULL) && !device.out[0] && device.reloads==1);
+    }
+    puts("Passed transition checks before SET, after SET, during rollback and at final confirmation.");
     reset(); device.tableDrift=true; assert(!run("check",NULL) && device.writes==1 && strstr(device.err,"Restart"));
     reset(); device.policyReload=true; assert(!run("check",NULL) && device.writes==1 && strstr(device.err,"Restart"));
     reset(); assert(run("apply","12")); device.reloadDuringRead=device.reads+2;

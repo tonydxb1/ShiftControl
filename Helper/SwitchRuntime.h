@@ -20,18 +20,11 @@ enum { verificationInterval=60000 };
 #ifdef STARTUP_FIXTURE
 static int activeSupply(void);
 static bool switchReady(void);
-static uint64_t wakeStamp(void);
 static uint64_t switchNow(void);
 #else
 #include <notify.h>
 #include <sys/event.h>
 static bool switchReady(void) {return access("/dev/xcpm",R_OK|W_OK)==0;}
-static uint64_t wakeStamp(void) {
-    struct timeval t={0};
-    size_t size=sizeof(t);
-    if (sysctlbyname("kern.waketime",&t,&size,NULL,0)!=0 || size!=sizeof(t) || t.tv_sec<=0) return 0;
-    return (uint64_t)t.tv_sec*1000000ULL+(uint64_t)t.tv_usec;
-}
 static uint64_t switchNow(void) {return clock_gettime_nsec_np(CLOCK_MONOTONIC)/1000000ULL;}
 #endif
 
@@ -135,6 +128,11 @@ static bool updateSwitch(SwitchState *last) {
     if (startup>=0) close(startup);
     if (switchUnsafe) return failedSwitch(last,now);
     if (!matchingSupply()) {last->source=NO_SOURCE;return false;}
+    // A takeover during GET may leave both the old revision and the numeric
+    // target intact. Retire the confirmation and resume when macOS releases it.
+    uint64_t latestWake=wakeStamp();
+    if ((latestWake && latestWake!=wake) || integer("machdep.xcpm.epp_override")!=0)
+        return pendingSwitch(last);
     if (result || switchRevision<=0 || switchRevision!=currentRevision()) return failedSwitch(last,now);
 
     // Reverify after drivers settle, then once a minute even if the kernel's

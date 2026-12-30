@@ -12,6 +12,8 @@ The sheet closes when ShiftControl detects a wake, a different policy revision o
 
 After sleep, ShiftControl clears an earlier EPP confirmation even if the macOS revision counter stayed unchanged. **Read EPP** obtains a fresh confirmation. An active Auto Switch assignment can also confirm the value after wake. Your pending target remains editable.
 
+In build 15, if your Mac sleeps while an administrator prompt is open, a reply from that request cannot confirm the current EPP. Use **Read EPP** after waking. If you deliberately applied a different value, Auto Switch keeps that exception for the same power source, assignment and policy revision. Seeing **Manual override** after wake is expected. Read EPP to check the current value.
+
 When a package or die reading is unavailable, the app checks individual cores. If only the nearby TC0P sensor responds, the chart reads **CPU proximity** and the menu reads **Near CPU**. The temperature graph restarts when switching between proximity and processor readings. The frequency trace continues.
 
 ## Menu bar
@@ -57,7 +59,7 @@ Auto Switch checks the active assignment when the service starts, when power cha
 
 The dashboard shows the time of the most recent automatic check. The menu shows the configured target and verified EPP separately when they differ. A pre-wake report, a different boot, a different energy source or a changed revision invalidates automatic confirmation. If the helper stops reporting for more than 135 seconds, the app marks Auto Switch as unverified. A saved restart profile alone cannot confirm an automatic assignment. Newer manual readings take priority over older reports.
 
-If the menu shows **Repair Auto Switch…**, the automatic check needs attention. Approve this action to update a recognized service from 1.6, 1.7, 1.8 or 1.9 beta build 12 or restart the current service. Repair preserves the rules, waits for a new report and independently reads macOS to verify the result. A manual override stays in place. To send your chosen EPP directly instead, click a preset in the menu or use **Apply EPP** or **Reapply** on the dashboard.
+If the menu shows **Repair Auto Switch…**, the automatic check needs attention. With administrator approval, build 15 can restart the current service or update a recognized service from 1.6, 1.7, 1.8 or the published 1.9 beta builds 12 and 14. Opening the new app alone leaves the installed helpers unchanged. Repair preserves the rules, waits for a new report and independently reads macOS to verify the result. A manual override stays in place. To send your chosen EPP directly instead, click a preset in the menu or use **Apply EPP** or **Reapply** on the dashboard.
 
 1. Open **Edit presets** above the dial, or press **⌘,**.
 2. You can also open the editor with the **Auto** button when a power assignment is enabled. Under **Automatic switching**, choose **Performance**, **Balanced**, **Efficiency** or **Keep current** independently for **On battery** and **Plugged in**. Check the EPP beside each row. You can use one preset for both power sources.
@@ -104,7 +106,7 @@ The app requests administrator approval for a manual CPU read or change, backgro
 
 For EPP changes the helper validates the hardware, OS, XCPM mode, interface version, Speed Shift support and active profile. It resubmits the current frequency and workload tables with the requested EPP fields. The only named global parameter submitted is epp. Firmware and macOS can still adjust effective behavior. The app records the last verified policy locally with the boot session and XCPM profile counter to identify stale readings. The app itself leaves the policy alone at launch.
 
-If EPP verification fails, the helper checks that the table and revision still match before restoring the original EPP set. It stops if macOS has replaced the table or if the result cannot be established. An unverified rollback suspends further writes by the current Auto Switch process. If the result is uncertain, use Read EPP. To reload Apple's profile on restart, turn off both **Restore EPP at boot** and **Automatic switching**. As with any private system interface, avoid simultaneous CPU tuning tools. Save work before experimenting.
+If EPP verification fails, the helper checks that the table, revision and power policy still match before restoring the original EPP set. A wake or macOS takeover during a transaction can leave the result unverified. A write might already have reached the CPU service. The helper avoids replaying the old settings over a changed policy. An unverified rollback suspends further writes by the current Auto Switch process. If the result is uncertain, use Read EPP. To reload Apple's profile on restart, turn off both **Restore EPP at boot** and **Automatic switching**. As with any private system interface, avoid simultaneous CPU tuning tools. Save work before experimenting.
 
 ## Build and verification
 

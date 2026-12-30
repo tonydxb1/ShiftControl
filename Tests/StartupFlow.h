@@ -45,12 +45,26 @@ static void startupFlow(void) {
     assert(!run("program",NULL));
     assert(device.writes==2 && !memcmp(&device.live,&stock,sizeof(stock)));
     assert(loadProfile(&s) && strcmp(s.boot,session) && s.levels.base==255);
+    for (unsigned phase=2;phase<=5;phase++) {
+        reset(); device.changeOverrideAt=phase;
+        assert(!run("program",NULL) && device.override && !device.out[0]);
+        assert(device.writes==(phase==2?0u:1u));
+        assert(loadProfile(&s) && strcmp(s.boot,session) && s.levels.base==255 && s.revision==7);
+    }
     waits=100;
     reset();
     assert(!run("program",NULL) && !device.opens && waits==70);
     assert(!unlink(STATE_FILE) && !unlink(LOCK_FILE) && !unlink(JOB_TOOL) && !unlink(JOB_PLIST));
     assert(!rmdir(STATE_DIR));
 #else
+    device.changeOverrideAt=2;
+    assert(!run("startup-on",NULL) && device.override && !device.writes && missing(STATE_DIR));
+    reset();
+    device.overrideAtRegistration=true;
+    assert(!run("startup-on",NULL) && device.override && !device.out[0] && strstr(device.err,"installed"));
+    assert(!device.writes && loadProfile(&s) && equalValues(factory,s.levels));
+    assert(run("startup-off",NULL) && missing(STATE_DIR));
+    reset();
     assert(run("apply","185"));
     assert(run("startup-on",NULL));
     assert(device.writes==1 && loadProfile(&s) && equalValues(uniform(185),s.levels));
@@ -58,7 +72,13 @@ static void startupFlow(void) {
     assert(run("inspect-table",NULL) && device.access==O_RDONLY && device.writes==1);
     assert(loadProfile(&s) && s.revision==2 && equalValues(s.levels,uniform(185)));
     device.override=false;
-    assert(run("reapply","185") && loadProfile(&s) && s.revision==3 && equalValues(uniform(185),s.levels));
+    // An override asserted on the save-time GET invalidates the apparent
+    // success. Preserve the last confirmed profile until a new full check.
+    device.changeOverrideAt=device.reads+5;
+    assert(!run("apply","77") && device.override && !device.out[0]);
+    assert(loadProfile(&s) && s.revision==2 && equalValues(s.levels,uniform(185)));
+    device.override=false;
+    assert(run("reapply","185") && loadProfile(&s) && s.revision==4 && equalValues(uniform(185),s.levels));
     assert(run("apply","0") && loadProfile(&s) && equalValues(uniform(0),s.levels));
     device.live.vars[eppIndex].number=222; // an external policy change must not be persisted by Read
     assert(run("read",NULL) && loadProfile(&s) && equalValues(uniform(0),s.levels));

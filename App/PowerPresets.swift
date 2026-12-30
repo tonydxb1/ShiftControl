@@ -143,11 +143,11 @@ struct SwitchReport: Equatable {
     // Allow two one-minute verification intervals plus some scheduling jitter.
     static let maxAge:TimeInterval=135
     func verification(since wake:TimeInterval?, currentRevision:Int?, now:TimeInterval) -> Verification {
-        if let wake,modifiedAt<wake {return .beforeWake}
+        // The helper keeps a matching SM1 across wake and macOS overrides
+        // without touching its timestamp. Only SS1 claims a timed readback.
+        if !manual,let wake,modifiedAt<wake {return .beforeWake}
         if revision==0 {return .failed}
         guard revision==currentRevision else {return .pending}
-        // A manual marker only records an exception to automatic switching.
-        // It never supplies the EPP itself and does not have a heartbeat.
         if manual {return .manual}
         guard modifiedAt<=now+1, now-modifiedAt<=Self.maxAge else {return .expired}
         return .verified

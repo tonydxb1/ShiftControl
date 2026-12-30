@@ -1,8 +1,7 @@
 // StartupStore and SwitchStore are compiled for a scratch directory. Supply,
 // signal mask and XCPM calls are simulated. No live event loop runs here.
 static int supply;
-static uint64_t wake=0,now=1000;
-static uint64_t wakeStamp(void) {return wake;}
+static uint64_t now=1000;
 static uint64_t switchNow(void) {return now;}
 static bool ready;
 static unsigned unplugOrConnectAtRead;
@@ -280,6 +279,59 @@ static void switchFlow(void) {
         assert(stepSwitch(&last));
         checkLive(flip==2?1:3,uniform(30));
         checkSaved((int)device.writes+1,uniform(30));
+    }
+
+    // A source flip during the extra save-time GET must not replace the
+    // boot profile with the old source's target.
+    reset();
+    last=(SwitchState){0};
+    assert(!unlink(SWITCH_STATUS) && saveProfile(factory,1));
+    supply=ON_BATTERY;
+    unplugOrConnectAtRead=5;
+    assert(!stepSwitch(&last) && supply==PLUGGED_IN && last.source==NO_SOURCE);
+    checkSaved(1,factory);
+    assert(stepSwitch(&last));
+    checkLive(2,uniform(30));
+    checkSaved(3,uniform(30));
+
+    // A takeover during any read must retire the old success without
+    // consuming the failure budget. Check again immediately when it clears.
+    for (unsigned phase=2;phase<=5;phase++) {
+        reset();
+        last=(SwitchState){0};
+        supply=ON_BATTERY;
+        assert(saveProfile(factory,1));
+        device.changeOverrideAt=phase;
+        wake++;
+        assert(!stepSwitch(&last) && device.override && !device.out[0]);
+        assert(!last.failures && !switchUnsafe);
+        assert(device.writes==(phase==2?0u:1u));
+        checkStatus(ON_BATTERY,3,203,0);
+        checkSaved(1,factory);
+        unsigned before=device.opens;
+        assert(!stepSwitch(&last) && device.opens==before);
+        device.override=false;
+        assert(stepSwitch(&last) && device.opens==before+1);
+        checkLive(1,uniform(203));
+        checkStatus(ON_BATTERY,3,203,2);
+        checkSaved(2,uniform(203));
+    }
+
+    // A GET made before wake must not be published as a post-wake success.
+    for (unsigned phase=1;phase<=5;phase++) {
+        reset();
+        last=(SwitchState){0};
+        supply=ON_BATTERY;
+        assert(saveProfile(factory,1));
+        device.wakeAtRead=phase;
+        assert(!stepSwitch(&last) && !last.failures && !switchUnsafe);
+        assert(device.writes==(phase<=2?0u:1u));
+        checkStatus(ON_BATTERY,3,203,0);
+        checkSaved(1,factory);
+        assert(stepSwitch(&last));
+        checkLive(1,uniform(203));
+        checkStatus(ON_BATTERY,3,203,2);
+        checkSaved(2,uniform(203));
     }
 
     // Exercise the real wake/reload decision code with a simulated CPU.

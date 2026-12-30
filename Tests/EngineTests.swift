@@ -90,6 +90,15 @@ import Foundation
         precondition(!current.verifiedSinceWake(uuid,4,wake:100,now:101))
         precondition(!current.verifiedSinceWake(uuid,3,wake:100.01,now:101))
         precondition(!current.verifiedSinceWake(nil,3,wake:100,now:101))
+        func accepts(_ start:TimeInterval, after boundary:TimeInterval?, revision:Int?=3,
+                     mode:Int?=1, pcps:Int?=0, overrideValue:Int?=0) -> Bool {
+            PolicyEvidence.acceptsReply(3,currentRevision:revision,mode:mode,pcps:pcps,overrideValue:overrideValue,
+                                        requestedAt:start,since:boundary,now:120)
+        }
+        precondition(accepts(90,after:nil) && accepts(101,after:100))
+        precondition(!accepts(99.9,after:100) && !accepts(101,after:100,revision:4))
+        precondition(!accepts(101,after:100,mode:nil) && !accepts(101,after:100,pcps:1))
+        precondition(!accepts(101,after:100,overrideValue:120) && !accepts(101,after:100,overrideValue:nil))
         print("Passed runtime control recovery, board defaults, wake timestamps, startup UUID and revision validation.")
         #if TEST_TRANSPORT
         // Linked with an unprivileged script and a fake executable. No device I/O.

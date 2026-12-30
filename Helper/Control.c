@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <sys/sysctl.h>
+#include <sys/time.h>
 #include <sys/stat.h>
 #include <cpuid.h>
 
@@ -24,28 +25,50 @@ static int getVector(int fd,Vector *v) {
     memset(v,0,sizeof(*v)); v->version=2;
     return ioctl(fd,XCPM_GET,v);
 }
-static int setVector(int fd,const Vector *original,Values wanted) {
+static uint64_t wakeStamp(void) {
+    struct timeval t={0};
+    size_t size=sizeof(t);
+    if (sysctlbyname("kern.waketime",&t,&size,NULL,0)!=0 || size!=sizeof(t) || t.tv_sec<=0) return 0;
+    return (uint64_t)t.tv_sec*1000000ULL+(uint64_t)t.tv_usec;
+}
+// Each helper runs just one transaction at a time. A wake can reset EPP
+// without changing either the power source or the profile counter.
+static uint64_t requestWake;
+// A GET can race macOS taking control of EPP without advancing the profile
+// counter. Check the mutable gates after I/O and as close as possible to SET.
+// The board, CPU and OS have already passed compatible() for this request.
+static bool policyCurrent(int revision) {
+    return revision>0 && integer("machdep.xcpm.mode")==1 && integer("machdep.xcpm.pcps_mode")==0 &&
+           revision==integer("machdep.xcpm.vectors_loaded_count") &&
+           integer("machdep.xcpm.epp_override")==0 && wakeStamp()==requestWake;
+}
+enum { policyChanged = -2 }; // No SET attempted. Distinct from ioctl failure.
+static int setVector(int fd,const Vector *original,Values wanted,int revision) {
     Vector data=request(original,wanted);
+    if (!policyCurrent(revision)) return policyChanged;
     return ioctl(fd,XCPM_SET,&data);
 }
 static bool verify(int fd,const Vector *original,Values wanted) {
     Vector live;
     return !getVector(fd,&live) && matches(original,&live,wanted);
 }
-static bool rollback(int fd,const Vector *original,Values start,int revision) {
+static bool verifiedPolicy(int fd,const Vector *original,Values wanted,int revision) {
+    return verify(fd,original,wanted) && policyCurrent(revision);
+}
+static bool rollback(int fd,const Vector *original,Values start,int *revision) {
     for (int attempt=0;attempt<2;attempt++) {
         // Never replay the old frequency table over a new system policy.
         // Partial EPP writes are recoverable if all other fields are intact.
         Vector live;
         Values now={0};
-        if (compatible() || revision<=0 || getVector(fd,&live) ||
+        if (compatible() || *revision<=0 || getVector(fd,&live) ||
             inspect(&live,&now) || !matches(original,&live,now) ||
-            revision!=integer("machdep.xcpm.vectors_loaded_count")) return false;
+            !policyCurrent(*revision)) return false;
         if (equalValues(now,start)) return true;
-        int result=setVector(fd,&live,start);
-        revision=integer("machdep.xcpm.vectors_loaded_count");
-        if (!result && verify(fd,original,start) && revision>0 &&
-            revision==integer("machdep.xcpm.vectors_loaded_count")) return true;
+        int result=setVector(fd,&live,start,*revision);
+        if (result==policyChanged) return false;
+        *revision=integer("machdep.xcpm.vectors_loaded_count");
+        if (!result && verifiedPolicy(fd,original,start,*revision)) return true;
     }
     return false;
 }
@@ -74,42 +97,43 @@ static bool switchUnsafe;
 #endif
 static int transaction(int fd, const Vector *initial, Values start, Values desired, bool check, int *revision) {
     if (!reapplyRequested && equalValues(start,desired)) {
-        if (!verify(fd,initial,start) || *revision!=integer("machdep.xcpm.vectors_loaded_count"))
+        if (!verifiedPolicy(fd,initial,start,*revision))
             return fail("The profile changed during inspection. Retry.");
         return 0;
     }
     // A close or cancellation during the short commit/check window must not skip rollback.
     sigset_t blocked; sigfillset(&blocked);
     if (sigprocmask(SIG_BLOCK,&blocked,NULL)) return systemError("Signal guard");
-    if (compatible() || !verify(fd,initial,start) || *revision!=integer("machdep.xcpm.vectors_loaded_count"))
+    if (compatible() || !verifiedPolicy(fd,initial,start,*revision))
         return fail("The profile changed during inspection. Retry.");
 #ifdef SHIFT_SWITCH_ONLY
     if (!matchingSupply()) return fail("Power source changed before applying the preset.");
 #endif
-    int ok=setVector(fd,initial,desired)==0;
+    int result=setVector(fd,initial,desired,*revision);
+    if (result==policyChanged) return fail("macOS changed the CPU policy before Apply. No write was attempted.");
+    bool ok=result==0;
     int committed=integer("machdep.xcpm.vectors_loaded_count");
     if (ok) {
         // A same-value readback alone cannot establish that Reapply took effect.
         ok=committed>0 && (!reapplyRequested || committed>*revision) && verify(fd,initial,desired);
+        if (ok && !check && !policyCurrent(committed))
+            return fail("macOS changed its policy during verification. Read EPP again.");
         if (ok) { usleep(150000); ok=verify(fd,initial,desired); }
 #ifdef SHIFT_SWITCH_ONLY
         if (ok && !matchingSupply()) ok=false;
 #endif
     }
     if (check || !ok) {
-        if (!rollback(fd,initial,start,committed) || !verify(fd,initial,start)) {
+        if (!rollback(fd,initial,start,&committed) || !verifiedPolicy(fd,initial,start,committed)) {
 #ifdef SHIFT_SWITCH_ONLY
             switchUnsafe=true;
 #endif
             return fail("Could not verify restoration. Turn off Restore EPP at boot if enabled. Restart your Mac to reload Apple’s CPU profile.");
         }
         if (!ok) return fail("macOS did not confirm the requested policy. The original profile was verified.");
-        *revision=integer("machdep.xcpm.vectors_loaded_count");
-    } else {
-        if (committed!=integer("machdep.xcpm.vectors_loaded_count"))
-            return fail("macOS changed its policy during verification. Read EPP again.");
-        *revision=committed;
-    }
+    } else if (!policyCurrent(committed))
+        return fail("macOS changed its policy during verification. Read EPP again.");
+    *revision=committed;
     return 0;
 }
 
@@ -173,16 +197,18 @@ static int operate(int fd,bool readOnly,bool check,Values target,bool installing
     int revision=0;
     Values start={0},defaults={0};
     if (readSnapshot(fd,&initial,&revision,&start,&defaults)) return 1;
-    if (compatible()) return fail("macOS changed its CPU power mode during inspection. Try again.");
+    if (compatible() || !policyCurrent(revision)) return fail("macOS changed its CPU power mode during inspection. Try again.");
 #ifdef SHIFT_SWITCH
     if (preflightOnly) return 0;
 #endif
     Values desired=restoreRequested ? defaults : target;
 #if defined(SHIFT_STARTUP) && !defined(SHIFT_BOOT_ONLY) && !defined(SHIFT_SWITCH_ONLY)
     if (installing) {
-        if (!verify(fd,&initial,start) || revision!=integer("machdep.xcpm.vectors_loaded_count") ||
+        if (!verifiedPolicy(fd,&initial,start,revision) ||
             !activateStartup(start,revision))
             return fail("Could not register the startup helper. Check for an existing installation or disabled background item.");
+        if (!verifiedPolicy(fd,&initial,start,revision))
+            return fail("The startup helper was installed, but current EPP could not be verified. Read EPP again.");
         report(start,-1,revision);
         return 0;
     }
@@ -197,7 +223,7 @@ static int operate(int fd,bool readOnly,bool check,Values target,bool installing
     int result=transaction(fd,&initial,start,desired,check,&revision);
 #ifdef SHIFT_SWITCH_ONLY
     if (!result) {
-        if (revision<=0 || !verify(fd,&initial,desired) || revision!=integer("machdep.xcpm.vectors_loaded_count"))
+        if (!verifiedPolicy(fd,&initial,desired,revision) || !matchingSupply())
             return fail("Automatic EPP verification failed.");
         if (startupFilesPresent()) {
             SavedEPP saved;
@@ -205,7 +231,7 @@ static int operate(int fd,bool readOnly,bool check,Values target,bool installing
             if (!loadProfile(&saved) || !bootID(session))
                 return fail("Could not verify the saved boot profile.");
             if ((saved.revision!=revision || strcmp(session,saved.boot) || !equalValues(saved.levels,desired)) &&
-                !saveProfile(desired,revision))
+                (!matchingSupply() || !policyCurrent(revision) || !saveProfile(desired,revision)))
                 return fail("Automatic EPP could not be saved for restart.");
         }
         switchRevision=revision;
@@ -213,18 +239,20 @@ static int operate(int fd,bool readOnly,bool check,Values target,bool installing
 #else
 #ifdef SHIFT_STARTUP
     if (result==0 && !check && startupFilesPresent()) {
-        if (!verify(fd,&initial,desired) || revision!=integer("machdep.xcpm.vectors_loaded_count") ||
+        if (!verifiedPolicy(fd,&initial,desired,revision) ||
             !saveProfile(desired,revision)) {
             return fail("The active EPP may have changed, but the next startup profile could not be verified. Read EPP and check the restore switch.");
         }
     }
 #endif
 #endif
+    if (!result && !policyCurrent(revision)) return fail("macOS changed its CPU policy. Read EPP again.");
     if (!result) report(check?start:desired,check?desired.base:-1,revision);
     return result;
 }
 
 static int runPolicy(bool readOnly,bool check,Values target,bool installing) {
+    requestWake=wakeStamp();
     int fd=open("/dev/xcpm",(readOnly?O_RDONLY:O_RDWR)|O_NOFOLLOW|O_CLOEXEC);
     if (fd<0) return systemError("Opening the CPU power service");
     int result=operate(fd,readOnly,check,target,installing);
@@ -306,8 +334,7 @@ int main(int argc,char **argv) {
                     fresh.st_ino!=priorSwitchStatus &&
                     (manual || statusMatches(false,source,target,target.kind?revision:0))) {
                     int result=runPolicy(true,false,uniform(0),false);
-                    bool stable=!result && source==activeSupply() && revision==verifiedRevision &&
-                        revision==integer("machdep.xcpm.vectors_loaded_count");
+                    bool stable=!result && source==activeSupply() && revision==verifiedRevision && policyCurrent(revision);
                     bool matchesTarget=!target.kind || manual || equalValues(verifiedLevels,uniform(target.value));
                     close(guard);
                     if (stable && matchesTarget) {
@@ -389,7 +416,7 @@ int main(int argc,char **argv) {
     int outcome=runPolicy(readOnly || installing,check,desired,installing);
 #ifdef SHIFT_SWITCH
     if (!outcome && manualSource && manualSource==activeSupply() &&
-        (verifiedRevision!=integer("machdep.xcpm.vectors_loaded_count") ||
+        (!policyCurrent(verifiedRevision) ||
          !recordManual(manualSource,verifiedLevels,verifiedRevision)))
         outcome=fail("EPP was applied but the manual override could not be recorded. Read EPP again.");
 #endif

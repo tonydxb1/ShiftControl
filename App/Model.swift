@@ -126,7 +126,30 @@ final class Dashboard: ObservableObject {
         precondition(number==185 && reading==nil)
         consume(340,341)
         precondition(automaticIssue==nil && reading?.value==185)
-        print("Passed dashboard expiry, missing and failed reports, manual read priority, repair, wake and pending dial edits.")
+        // The helper keeps a deliberate manual exception through wake.
+        // Neither the assigned target nor a pre-wake reading proves its EPP.
+        let manual=Reading(levels:Array(repeating:44,count:8),revision:revision)
+        func marker(_ time:Double,_ now:Double,_ boundary:Double,initial:Bool=false) {
+            let status=SwitchReport(boot:boot,supply:.battery,kind:.efficiency,value:185,
+                                    revision:revision,modifiedAt:time,manual:true)
+            consumeSwitch(status,source:.battery,target:185,initial:initial,wake:boundary,now:now)
+            precondition(automaticIssue==nil && lastAutomaticCheck==nil && switchDeadline==nil && number==73)
+        }
+        reading=manual
+        manualVerification=350
+        edit("73")
+        marker(350,361,360,initial:true)
+        marker(350,380,360)
+        precondition(reading==nil && note=="Manual override. Use Read EPP.")
+        reading=manual
+        manualVerification=381
+        note="EPP 44 read from macOS."
+        marker(350,382,360)
+        marker(390,540,360) // Daemon restart and two missed SS1 intervals.
+        precondition(reading==manual && note=="EPP 44 read from macOS.")
+        marker(390,551,550) // A later macOS override invalidates the direct evidence.
+        precondition(reading==nil)
+        print("Passed dashboard expiry, missing and failed reports, manual exceptions, repair, wake and pending dial edits.")
         supply=priorSupply
         lastAutomaticCheck=nil
         automaticIssue=nil
@@ -474,11 +497,12 @@ final class Dashboard: ObservableObject {
             if state == .manual {
                 if automaticIssue != nil {automaticIssue=nil}
                 switchDeadline=nil
-                // The SM1 marker stores the assigned target, never the override value.
-                if (manualVerification ?? 0) < (wake ?? 0) || manualVerification==nil {
-                    if reading != nil {clearReading()}
-                    if note != "Manual override. Use Read EPP." {note="Manual override. Use Read EPP."}
-                }
+                // SM1 only exempts this assignment. Keep a direct read from
+                // the current policy even if a daemon restart retimed SM1.
+                if let reading,reading.revision==revision,
+                   PolicyEvidence.current(manualVerification,since:wake,now:now) {return}
+                if reading != nil {clearReading()}
+                if note != "Manual override. Use Read EPP." {note="Manual override. Use Read EPP."}
                 return
             }
             if !direct,reading != nil {clearReading()}
@@ -553,6 +577,22 @@ final class Dashboard: ObservableObject {
             note="Startup EPP unverified. Use Read EPP."
         }
     }
+    private func acceptsReply(_ reading:Reading, requestedAt:TimeInterval) -> Bool {
+        observeWake(SwitchReport.lastWake)
+        let overrideValue=SystemInfo.int("machdep.xcpm.epp_override")
+        let now=Date().timeIntervalSince1970
+        if let n=overrideValue,n>0 {lastOverride=now}
+        guard access.supported,
+              PolicyEvidence.acceptsReply(reading.revision,currentRevision:SystemInfo.revision,
+                                          mode:SystemInfo.int("machdep.xcpm.mode"),
+                                          pcps:SystemInfo.int("machdep.xcpm.pcps_mode"),overrideValue:overrideValue,
+                                          requestedAt:requestedAt,since:evidenceSince,now:now) else {
+            clearReading()
+            requestSupportRefresh()
+            return false
+        }
+        return true
+    }
     func setStartup(_ enable:Bool) {
         guard !busy, enable != startup.exists, !enable || access.supported else {return}
         #if SNAPSHOT
@@ -562,6 +602,7 @@ final class Dashboard: ObservableObject {
         changingStartup=true
         note=nil
         trouble=nil
+        let requestedAt=Date().timeIntervalSince1970
         DispatchQueue.global(qos:.userInitiated).async {
             let result=Result {try Admin.setStartup(enable)}
             DispatchQueue.main.async {
@@ -571,12 +612,14 @@ final class Dashboard: ObservableObject {
                 switch result {
                 case .success(let live):
                     if let verified=live {
-                        guard let record=self.startup.record,record.reading==verified,
+                        guard self.acceptsReply(verified,requestedAt:requestedAt),
+                              let record=self.startup.record,record.reading==verified,
                               record.confirmed(self.boot,SystemInfo.revision) else {
                             self.trouble="Could not confirm the startup profile. Check Restore EPP at boot."
                             return
                         }
                         self.reading=verified
+                        self.manualVerification=Date().timeIntervalSince1970
                         self.note=verified.isStock ? "Apple defaults saved for restart." : "EPP \(verified.value) saved for restart."
                     } else if self.startup == .off {
                         self.note="Startup helper removed. Current EPP unchanged."
@@ -632,6 +675,7 @@ final class Dashboard: ObservableObject {
         #else
         busy=true
         trouble=nil
+        let requestedAt=Date().timeIntervalSince1970
         DispatchQueue.global(qos:.userInitiated).async {
             let result=Result {try Admin.repairSwitch()}
             DispatchQueue.main.async {
@@ -640,7 +684,7 @@ final class Dashboard: ObservableObject {
                 self.refreshForDisplay()
                 switch result {
                 case .success(let r):
-                    guard r.revision==SystemInfo.revision, self.automation.rules != nil else {
+                    guard self.acceptsReply(r,requestedAt:requestedAt), self.automation.rules != nil else {
                         self.trouble="Power changed during repair. Check the current EPP."
                         return
                     }
@@ -696,6 +740,7 @@ final class Dashboard: ObservableObject {
                 self.busy=false
                 switch result {
                 case .success(let table):
+                    self.observeWake(SwitchReport.lastWake)
                     guard self.seenWake==wake,
                           table.isCurrent(self.access,revision:SystemInfo.revision),
                           SystemInfo.int("machdep.xcpm.epp_override")==table.systemOverride else {
@@ -719,6 +764,7 @@ final class Dashboard: ObservableObject {
         busy=true
         note=nil
         trouble=nil
+        let requestedAt=Date().timeIntervalSince1970
         DispatchQueue.global(qos:.userInitiated).async {
             let result=Result { try Admin.execute(action) }
             DispatchQueue.main.async {
@@ -726,9 +772,8 @@ final class Dashboard: ObservableObject {
                 self.startup=StartupState.current()
                 switch result {
                 case .success(let r):
-                    guard r.revision==SystemInfo.revision else {
-                        self.clearReading()
-                        self.note="macOS reloaded its policy. Read EPP again."
+                    guard self.acceptsReply(r,requestedAt:requestedAt) else {
+                        self.note="The Mac woke or the CPU policy changed. Read EPP again."
                         return
                     }
                     self.reading=r

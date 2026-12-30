@@ -88,6 +88,13 @@ struct PolicyEvidence {
         guard let time=verifiedAt, time.isFinite, time>0, time<=now+1 else {return false}
         return time >= (wake ?? 0)
     }
+    // Administrator prompts and replies can span sleep. Delivery time alone
+    // cannot establish whether the helper read the policy after the wake.
+    static func acceptsReply(_ revision:Int, currentRevision:Int?, mode:Int?, pcps:Int?, overrideValue:Int?,
+                             requestedAt:TimeInterval, since boundary:TimeInterval?, now:TimeInterval) -> Bool {
+        revision>0 && revision==currentRevision && mode==1 && pcps==0 && overrideValue==0 &&
+        current(requestedAt,since:boundary,now:now)
+    }
 }
 
 enum SystemInfo {

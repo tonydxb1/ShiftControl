@@ -5,7 +5,7 @@ export LC_ALL=C
 cd "$(dirname "$0")"
 mkdir -p Build
 work="$(mktemp -d Build/IntelBeta.XXXXXXXX)"
-main=ShiftControl-1.9-beta-14-Intel
+main=ShiftControl-1.9-beta-15-Intel
 legacy=ShiftControl-Legacy-5-Intel64
 native="Build/legacy-x86_64/ShiftControl Legacy.app"
 bits="64-bit Intel"
@@ -28,7 +28,7 @@ for name in "$main" "$legacy" "$classic"; do
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/ShiftControl.app/Contents/Info.plist)" = "1.9"
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$native/Contents/Info.plist")" = "10.5"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "14"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "15"
 for app in "$native" "Build/legacy-classic/ShiftControl Classic.app"; do
     test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 5
 done
@@ -56,7 +56,7 @@ fi
 ditto --noextattr --norsrc "Build/legacy-classic/ShiftControl Classic.app" "$work/$classic/ShiftControl Classic.app"
 cp "Tests/Check Compatibility.command" "$work/$main/"
 cat > "$work/$main/Read Me.txt" <<'MAIN'
-SHIFTCONTROL 1.9 BETA  •  BUILD 14  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
+SHIFTCONTROL 1.9 BETA  •  BUILD 15  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
 
 First, open Check Compatibility.command beside the app. It prints a local
 report without an administrator prompt. Nothing is changed or uploaded.
@@ -89,7 +89,7 @@ services. No change is necessary to report compatibility.
 
 The earlier build 12 passed a live write and restore on one hardware
 configuration, an i9-9880H MacBookPro16,1 on Ventura 13.7.8 build 22H730.
-Build 14 writes have been simulated. Older CPUs without hardware EPP
+Build 15 writes have been simulated. Older CPUs without hardware EPP
 can monitor load and available sensors.
 
 For feedback, review the printed report and note what happened when you

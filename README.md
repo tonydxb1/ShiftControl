@@ -26,6 +26,8 @@
 
 On eligible Macs where macOS overrides EPP, build 14 adds **Inspect workload table**. It shows the system override and the eight underlying values separately. Viewing the table requires administrator approval. All EPP changes stay paused while the override is active.
 
+**Building from this source produces build 15.** The GitHub beta downloads above remain at build 14. Build 15 checks for sleep or a macOS override during an EPP change and discards stale confirmations. It also preserves manual exceptions after wake without prompting for an unnecessary Auto Switch repair. See the [testing notes](docs/compatibility.md#evidence-for-this-beta).
+
 Legacy and Classic are read-only monitors. Physical testing on a Core Duo is still needed.
 
 The [stable 1.8 release](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8) targets that exact i9 configuration.

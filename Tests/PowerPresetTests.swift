@@ -41,7 +41,15 @@ import Foundation
         let override=SwitchReport.parse("SM1 \(session) 2 1 32 22\n",rules:rules,session:session,modifiedAt:101,includeManual:true)!
         precondition(override.verification(since:nil,currentRevision:22,now:500) == .manual)
         precondition(override.verification(since:nil,currentRevision:23,now:500) == .pending)
-        precondition(override.verification(since:200,currentRevision:22,now:500) == .beforeWake)
+        // The helper deliberately retains SM1 across wake or an override.
+        // It still has to match this boot, assignment and positive revision.
+        precondition(override.verification(since:200,currentRevision:22,now:500) == .manual)
+        precondition(override.verification(since:200,currentRevision:23,now:500) == .pending)
+        precondition(override.verification(since:200,currentRevision:nil,now:500) == .pending)
+        precondition(after.verification(since:200,currentRevision:22,now:500) == .beforeWake)
+        precondition(SwitchReport.parse("SM1 \(session) 2 1 32 22\n",rules:rules,session:UUID().uuidString,includeManual:true)==nil)
+        precondition(SwitchReport.parse("SM1 \(session) 1 1 32 22\n",rules:rules,session:session,includeManual:true)==nil)
+        precondition(SwitchReport.parse("SM1 \(session) 2 1 33 22\n",rules:rules,session:session,includeManual:true)==nil)
         precondition(SwitchReport.parse("SM1 \(session) 2 1 32 0\n",rules:rules,session:session,includeManual:true)==nil)
         let live=Reading(levels:Array(repeating:210,count:8),revision:22)
         precondition(rules.menuStatus(for:.adapter,verified:nil)=="Auto target 32 · Unverified")
@@ -82,6 +90,6 @@ import Foundation
                     "SW1 2 3 1 2 3\n", "SW1 2  3 1 2\n", "SW1 02 3 1 2\n", "SW1 2 03 1 2\n", "SW1 2 ３ 1 2\n"] {
             precondition(PowerRules.parse(bad) == nil,"Unexpected rule accepted: "+bad)
         }
-        print("Passed power preset assignments, 4,096 combinations, disabled slots, edited values, malformed records, wake freshness and menu status.")
+        print("Passed power preset assignments, 4,096 combinations, disabled slots, edited values, malformed records, wake freshness, manual exceptions and menu status.")
     }
 }
