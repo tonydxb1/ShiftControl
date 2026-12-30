@@ -5,6 +5,7 @@ struct Sample {
     let time:TimeInterval
     let frequency:Double?
     let temperature:Double?
+    var proximity=false
 }
 
 struct Event {
@@ -35,6 +36,7 @@ enum Metric {
 struct History {
     private(set) var samples=[Sample]()
     private(set) var events=[Event]()
+    private(set) var proximity=false
     private(set) var now:TimeInterval=0
     var span:TimeInterval {
         guard let start=samples.first?.time else { return 10 }
@@ -46,6 +48,12 @@ struct History {
         if let prior=samples.last, sample.time-prior.time>5 {
             samples.removeAll()
             events.removeAll { $0.time < sample.time-1 }
+        }
+        if sample.temperature != nil && sample.proximity != proximity {
+            // Comparing a nearby sensor against the die would show a false
+            // temperature change. Keep the CPU speed trace and event times.
+            samples=samples.map { Sample(time:$0.time,frequency:$0.frequency,temperature:nil) }
+            proximity=sample.proximity
         }
         samples.append(sample)
         now=max(now,sample.time)
@@ -77,7 +85,7 @@ struct History {
 struct SensorReader<Source> {
     private let make: () -> Source
     private let sample: (Source) -> Double?
-    private var source: Source?
+    private(set) var source: Source?
     private var failures = 0
     private var retryAt: TimeInterval = 0
 
@@ -122,7 +130,8 @@ final class LiveMonitor {
             self.previous=time
             let clock = self.frequency.read(at: time, reset: reset)
             let temp = self.temperature.read(at: time, reset: reset)
-            let sample=Sample(time:time,frequency:clock,temperature:temp)
+            let sample=Sample(time:time,frequency:clock,temperature:temp,
+                              proximity:self.temperature.source?.isProximity ?? false)
             // NSMenu tracks pointer events in a nested run loop. Deliver on
             // common modes so the visible menu can update during tracking.
             CFRunLoopPerformBlock(CFRunLoopGetMain(),CFRunLoopMode.commonModes.rawValue) {

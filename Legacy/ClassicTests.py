@@ -58,26 +58,34 @@ def menu_test(script, width, leopard):
         values[:] = (n, n, 6*n, 2*n)
         return 0
 
+    readings = {b'TC0P': 45.5}
+
     def packet(port, selector, request, size, reply, out_size):
         assert selector == 2 and size.value == out_size._obj.value == len(request) == 80
         assert ctypes.sizeof(size) == ctypes.sizeof(out_size._obj) == width
         key, length, command = struct.unpack('<4s24xI10xB37x', request)
         assert (command, length) in [(9, 0), (5, 2)]
-        if key[::-1] == b'TC0D':
-            return 1
-        if key[::-1] == b'TCXC':
+        key = key[::-1]
+        if key == b'TCXC':
+            assert command == 9
             return 0  # Invalid metadata must never be treated as a temperature.
-        assert key[::-1] == b'TC0P'
+        if key not in readings:
+            assert command == 9
+            return 1
         if command == 9:
             reply[28:36] = struct.pack('<I4s', 2, b'87ps')
         else:
-            reply[48:50] = struct.pack('>h', 45 * 256 + 128)
+            reply[48:50] = struct.pack('>h', int(readings[key] * 256))
+        return 0
+
+    def open_smc(service, task, kind, port):
+        port._obj.value = 123
         return 0
 
     system.sysctlbyname.side_effect = sysctl
     system.mach_host_self.return_value = 7
     system.host_statistics.side_effect = ticks
-    io.IOServiceOpen.return_value = 0
+    io.IOServiceOpen.side_effect = open_smc
     io.IOConnectCallStructMethod.side_effect = packet
     api = SimpleNamespace(CDLL=Mock(side_effect=[system, io]), c_uint=uint, c_void_p=size_type,
                           c_size_t=size_type, byref=ctypes.byref, create_string_buffer=ctypes.create_string_buffer)
@@ -98,8 +106,9 @@ def menu_test(script, width, leopard):
     pmset = Mock(returncode=0)
     pmset.communicate.side_effect = [(b"Currently drawing from 'Battery Power'", None),
                                      (b"Now drawing from 'AC Power'", None)]
+    times = list(range(0, 24, 2)) + list(range(300, 400, 2))
     with patch.dict(sys.modules, modules), patch.object(sys, 'argv', [str(script), '-psn_0_1']), \
-            patch('time.time', side_effect=range(0, 100, 2)), patch('subprocess.Popen', return_value=pmset):
+            patch('time.time', side_effect=times), patch('subprocess.Popen', return_value=pmset):
         runpy.run_path(str(script), run_name='__main__')
         app.run.assert_called_once_with()
         if not leopard:
@@ -121,6 +130,32 @@ def menu_test(script, width, leopard):
         rows[3].setTitle_.assert_called_with('Temperature unavailable')
         assert io.IOServiceClose.call_count == io.IOObjectRelease.call_count == 11
         assert system.mach_port_deallocate.call_count == 12
+        # Simulate closing the lid on AC, unplugging and reopening on battery.
+        io.IOServiceGetMatchingService.return_value = 33
+        readings.update({b'TC0C': 60.5, b'TC2c': 70, b'TC1C': 120})
+        pmset.communicate.side_effect = [(b"Now drawing from 'Battery Power'", None)]
+        target.refresh_(None)
+        item.setTitle_.assert_called_with('CPU ...')
+        rows[4].setTitle_.assert_called_with('Battery')
+        rows[3].setTitle_.assert_called_with('CPU core   70.0 °C  (TC2c)')
+        readings[b'TC0C'] = 73
+        calls = io.IOConnectCallStructMethod.call_count
+        target.refresh_(None)
+        assert io.IOConnectCallStructMethod.call_count - calls == 4  # Two cached keys.
+        rows[3].setTitle_.assert_called_with('CPU core   73.0 °C  (TC0C)')
+        item.setTitle_.assert_called_with('CPU 40%')
+
+        # Legacy IOKit or transient service failures should only hide the sensor.
+        lookups = io.IOServiceGetMatchingService.call_count
+        io.IOServiceMatching.return_value = None
+        target.refresh_(None)
+        assert io.IOServiceGetMatchingService.call_count == lookups
+        io.IOServiceMatching.return_value = 77
+        io.IOServiceGetMatchingService.return_value = 33
+        del io.IOConnectCallStructMethod
+        target.refresh_(None)
+        rows[3].setTitle_.assert_called_with('Temperature unavailable')
+        item.setTitle_.assert_called_with('CPU 40%')
         quit_title, action, shortcut = menu.addItemWithTitle_action_keyEquivalent_.call_args[0]
         assert (quit_title, action, shortcut) == ('Quit ShiftControl Classic', 'terminate:', 'q')
         rows[-1].setTarget_.assert_called_once_with(app)

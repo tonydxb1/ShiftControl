@@ -3,8 +3,104 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+// Exercise the diagnostic parser in memory and compare its result against
+// the unchanged eligibility validator. Never open the CPU power device.
+static StockSummary review(CFTypeRef first,CFTypeRef second,bool eligible) {
+    CFMutableArrayRef vectors=CFArrayCreateMutable(NULL,0,&kCFTypeArrayCallBacks);
+    if (first) CFArrayAppendValue(vectors,first);
+    if (second) CFArrayAppendValue(vectors,second);
+    CFMutableDictionaryRef profile=CFDictionaryCreateMutable(NULL,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+    CFMutableDictionaryRef root=CFDictionaryCreateMutable(NULL,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+    CFDictionarySetValue(profile,CFSTR("FrequencyVectors"),vectors);
+    CFDictionarySetValue(root,CFSTR("IOPlatformPowerProfile"),profile);
+    StockSummary summary=summarizeResource(root);
+    Values defaults={0};
+    int count=validateResource(root,NULL,&defaults);
+    assert((count>0)==eligible);
+    if (eligible) {
+        assert(!summary.problem[0] && summary.valid==count && summary.total==count);
+        assert(summary.baseEPP==defaults.base);
+    } else {
+        assert(summary.problem[0] && summary.baseEPP==-1);
+    }
+    CFRelease(root);
+    CFRelease(profile);
+    CFRelease(vectors);
+    return summary;
+}
+
+static void checkDiagnostics(const Vector *input,int epp,int hwp) {
+    Vector a=*input,b=*input;
+    CFDataRef first=CFDataCreate(NULL,(const UInt8 *)&a,sizeof(a));
+    StockSummary s=review(first,NULL,true);
+    int steps=0;
+    while (steps<32 && a.steps[steps].type) steps++;
+    assert(steps==s.steps && s.baseEPP==(int)a.vars[epp].number);
+    int override=NoOverride,slot=-1;
+    for (int i=0;i<16;i++) {
+        if (!strcmp(a.vars[i].name,"epp_override")) {
+            override=(int)a.vars[i].number;
+            memset(&a.vars[i],0,sizeof(Variable));
+        }
+        if (i!=hwp && i!=epp) slot=i;
+    }
+    assert(s.fileOverride==override);
+    assert(resourceOverride(&a)==NoOverride);
+    a.vars[slot]=(Variable){.name="epp_override",.number=120};
+    assert(resourceOverride(&a)==120);
+    CFDataRef withOverride=CFDataCreate(NULL,(const UInt8 *)&a,sizeof(a));
+    assert(review(withOverride,NULL,true).fileOverride==120);
+    if (override!=120) assert(review(first,withOverride,true).fileOverride==MixedOverride);
+    CFRelease(withOverride);
+    a.vars[slot].number=256;
+    assert(resourceOverride(&a)==InvalidOverride);
+    a.vars[slot].number=0;
+    assert(resourceOverride(&a)==0);
+    a.vars[hwp]=a.vars[slot];
+    assert(resourceOverride(&a)==InvalidOverride);
+
+    s=review(first,CFSTR("not a vector"),false);
+    assert(s.total==2 && s.valid==1 && strstr(s.problem,"Vector 2"));
+    CFDataRef shortBlob=CFDataCreate(NULL,(const UInt8 *)&b,12);
+    s=review(shortBlob,first,false);
+    assert(s.total==2 && s.valid==1 && strstr(s.problem,"12 bytes"));
+    CFRelease(shortBlob);
+    b.version=3;
+    CFDataRef other=CFDataCreate(NULL,(const UInt8 *)&b,sizeof(b));
+    s=review(first,other,false);
+    assert(s.valid==1 && strstr(s.problem,"v3") && strstr(s.problem,"version"));
+    CFRelease(other);
+    b=*input;
+    b.vars[epp].number=0;
+    other=CFDataCreate(NULL,(const UInt8 *)&b,sizeof(b));
+    assert(strstr(review(other,NULL,false).problem,"base EPP"));
+    CFRelease(other);
+    b=*input;
+    b.classes[0].epp^=1;
+    other=CFDataCreate(NULL,(const UInt8 *)&b,sizeof(b));
+    assert(strstr(review(other,NULL,false).problem,"workload EPP"));
+    CFRelease(other);
+    b=*input;
+    b.classes[0].scale[b.classes[0].lo]=12;
+    other=CFDataCreate(NULL,(const UInt8 *)&b,sizeof(b));
+    assert(strstr(review(other,NULL,false).problem,"12% scale"));
+    CFRelease(other);
+    b=*input;
+    uint8_t different=b.vars[epp].number==1 ? 2 : 1;
+    b.vars[epp].number=different;
+    for (int i=0;i<16;i++) if (b.classes[i].epp) b.classes[i].epp=different;
+    other=CFDataCreate(NULL,(const UInt8 *)&b,sizeof(b));
+    s=review(first,other,false);
+    assert(s.valid==2 && strstr(s.problem,"disagree"));
+    CFRelease(other);
+    CFRelease(first);
+}
+
 int main(int argc,char **argv){
     assert(argc>=2);
+    assert(summarizeResource(NULL).problem[0]);
+    assert(summarizeResource(CFSTR("malformed")).problem[0]);
+    assert(review(NULL,NULL,false).problem[0]);
     uint8_t n=0;
     const char *invalid[]={"","-1","1.2","256","257","1000","3x"," 2","0x20","+0","\n","1;2","999999999999999"};
     for (unsigned i=0;i<sizeof(invalid)/sizeof(*invalid);i++) assert(!parseNumber(invalid[i],&n));
@@ -24,6 +120,7 @@ int main(int argc,char **argv){
             if (!strcmp(base.vars[j].name,"epp")) epp=j;
         }
         assert(hwp>=0 && epp>=0);
+        checkDiagnostics(&base,epp,hwp);
         Vector resource=base;
         // Simulate GET's different QoS order.
         Class tmp=base.classes[1]; base.classes[1]=base.classes[2]; base.classes[2]=tmp;
@@ -72,5 +169,5 @@ int main(int argc,char **argv){
         bad=base; bad.vars[hwp].text[1]='f'; assert(inspect(&bad,&x));
         bad=base; bad.vars[epp].number=256; assert(inspect(&bad,&x));
     }
-    printf("Passed %d Apple profile fixtures, all 256 EPP values each, restore, input and malformed profile checks.\n",argc-1);
+    printf("Passed %d Apple profile fixtures, local diagnostics, all 256 EPP values each, restore, input and malformed profile checks.\n",argc-1);
 }

@@ -18,6 +18,15 @@ import Foundation
             precondition(!Reading(levels:Array(repeating:base,count:8),revision:5).matchesFactory(base))
         }
         let original=SystemInfo.support
+        for n in 1...255 {
+            let policy=ControlSupport(factoryEPP:nil,eppReason:"",lowPowerSupported:true,systemOverride:n)
+            precondition(!policy.supported && policy.systemOverride==n && policy.lowPowerSupported)
+            precondition(policy.eppReason.contains("override of \(n)."))
+        }
+        for n in [-1,0,256] {
+            let policy=ControlSupport(factoryEPP:nil,eppReason:"Unavailable",lowPowerSupported:false,systemOverride:n)
+            precondition(policy.systemOverride==nil && !policy.supported && policy.eppReason=="Unavailable")
+        }
         let absent=ControlSupport(factoryEPP:nil,eppReason:"Waiting for XCPM",lowPowerSupported:true)
         SystemInfo.publish(absent)
         precondition(!SystemInfo.supported && SystemInfo.lowPowerSupported && SystemInfo.eppReason==absent.eppReason)

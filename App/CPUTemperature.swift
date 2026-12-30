@@ -1,16 +1,18 @@
+import Foundation
 import IOKit
 
 /// Read only CPU sensors. Call from one serial queue.
 final class CPUTemperature {
     private var port: io_connect_t = 0
-    private var formats: [String:Format] = [:]
+    private var sensors = Sensors()
     private(set) var keys: [String] = []
+    var isProximity: Bool { keys == ["TC0P"] }
 
     deinit { disconnect() }
 
     private func disconnect() {
         if port != 0 { IOServiceClose(port); port = 0 }
-        formats.removeAll()
+        sensors = Sensors()
         keys.removeAll()
     }
 
@@ -75,19 +77,9 @@ final class CPUTemperature {
         return (1...115).contains(celsius) ? celsius : nil
     }
 
-    private func readKey(_ key: String) -> Double? {
-        if formats[key] == nil {
-            guard let info = readPacket(.keyInfo, key: key), let format = Format(info: info) else { return nil }
-            formats[key] = format
-        }
-        guard let format = formats[key],
-              let packet = readPacket(.bytes, key: key, length: format.rawValue) else { return nil }
-        return format.decode(packet)
-    }
-
     // Prefer package PECI, die, then filtered die. Older SMCs can expose only
     // individual cores, with zero- or one-based numbering and either case.
-    // Avoid proximity, heatsink and fan-control values.
+    // Never mix proximity, heatsink or fan-control values into a CPU sample.
     // https://github.com/acidanthera/VirtualSMC/blob/master/Docs/SMCKeys.txt
     private static let candidates = [
         ["TCXC"], ["TC0D"], ["TC0E"],
@@ -104,17 +96,46 @@ final class CPUTemperature {
         return nil
     }
 
+    // Cache metadata, never the set of keys that happened to return a valid
+    // value on the first poll. A package sensor or core can recover after wake
+    // while other sensors continue reporting. Throttle absent-key lookups.
+    struct Sensors {
+        private var formats: [String:Format] = [:]
+        private var retryAt: [String:TimeInterval] = [:]
+
+        mutating func read(at now: TimeInterval, info: (String) -> [UInt8]?,
+                           bytes: (String, UInt8) -> [UInt8]?) -> (keys: [String], value: Double)? {
+            func value(_ key:String) -> Double? {
+                if let retry = retryAt[key], now < retry { return nil }
+                if formats[key] == nil {
+                    guard let metadata = info(key), let format = Format(info: metadata) else {
+                        retryAt[key] = now + 30
+                        return nil
+                    }
+                    retryAt[key] = nil
+                    formats[key] = format
+                }
+                guard let format = formats[key], let packet = bytes(key, format.rawValue) else { return nil }
+                return format.decode(packet)
+            }
+            if let cpu=CPUTemperature.discover(value) { return cpu }
+            // Some machines publish only a nearby sensor. The graph and
+            // menu must label it separately from package or core readings.
+            guard let nearby=value("TC0P") else { return nil }
+            return (["TC0P"],nearby)
+        }
+    }
+
     func read() -> Double? {
         guard port != 0 || connect() else { return nil }
-        if keys.isEmpty {
-            if let reading = Self.discover(readKey) {
-                keys = reading.keys
-                return reading.value
-            }
-        } else if let hottest = keys.compactMap(readKey).max() {
-            return hottest
+        let reading = sensors.read(at: ProcessInfo.processInfo.systemUptime,
+                                   info: { self.readPacket(.keyInfo, key: $0) },
+                                   bytes: { self.readPacket(.bytes, key: $0, length: $1) })
+        guard let reading else {
+            disconnect() // Reopen if every CPU sensor was lost, e.g. after sleep.
+            return nil
         }
-        disconnect() // Reopen and rediscover after a lost connection, e.g. after sleep.
-        return nil
+        keys = reading.keys
+        return reading.value
     }
 }

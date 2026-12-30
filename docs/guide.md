@@ -4,9 +4,11 @@ Check the [model matrix and test instructions](compatibility.md) first. The main
 
 ## Availability after login and wake
 
-ShiftControl rechecks Speed Shift when the dashboard or menu opens, after wake, on power or policy changes and every five seconds while the controls are visible. A late-loading CPU service can enable the controls without restarting the app. A new macOS override disables them again. Low Power Mode is checked separately. Neither automatic service is required for these checks.
+ShiftControl rechecks Speed Shift when the dashboard or menu opens, after wake, on power or policy changes and every five seconds while the controls are visible. A late-loading CPU service can enable the controls without restarting the app. When macOS reports an EPP override, the menu and dashboard show its value and pause changes. Auto Switch checks the assigned preset again once the override clears. An earlier confirmation cannot establish what macOS is using after that change. Low Power Mode is checked separately. Neither automatic service is required for these checks.
 
 After sleep, ShiftControl clears an earlier EPP confirmation even if the macOS revision counter stayed unchanged. **Read EPP** obtains a fresh confirmation. An active Auto Switch assignment can also confirm the value after wake. Your pending target remains editable.
+
+When a package or die reading is unavailable, the app checks individual cores. If only the nearby TC0P sensor responds, the chart reads **CPU proximity** and the menu reads **Near CPU**. The temperature graph restarts when switching between proximity and processor readings. The frequency trace continues.
 
 ## Menu bar
 
@@ -51,7 +53,7 @@ Auto Switch checks the active assignment when the service starts, when power cha
 
 The dashboard shows the time of the most recent automatic check. The menu shows the configured target and verified EPP separately when they differ. A pre-wake report, a different boot, a different energy source or a changed revision invalidates automatic confirmation. If the helper stops reporting for more than 135 seconds, the app marks Auto Switch as unverified. A saved restart profile alone cannot confirm an automatic assignment. Newer manual readings take priority over older reports.
 
-If the menu shows **Repair Auto Switch…**, the automatic check needs attention. Approve this action to update a known 1.6 or 1.7 service or restart the current service. Repair preserves the rules, waits for a new report and independently reads macOS to verify the result. A manual override stays in place. To send your chosen EPP directly instead, click a preset in the menu or use **Apply EPP** or **Reapply** on the dashboard.
+If the menu shows **Repair Auto Switch…**, the automatic check needs attention. Approve this action to update a recognized service from 1.6, 1.7, 1.8 or 1.9 beta build 12 or restart the current service. Repair preserves the rules, waits for a new report and independently reads macOS to verify the result. A manual override stays in place. To send your chosen EPP directly instead, click a preset in the menu or use **Apply EPP** or **Reapply** on the dashboard.
 
 1. Open **Edit presets** above the dial, or press **⌘,**.
 2. You can also open the editor with the **Auto** button when a power assignment is enabled. Under **Automatic switching**, choose **Performance**, **Balanced**, **Efficiency** or **Keep current** independently for **On battery** and **Plugged in**. Check the EPP beside each row. You can use one preset for both power sources.

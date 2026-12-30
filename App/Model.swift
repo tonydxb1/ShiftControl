@@ -4,6 +4,13 @@ import Combine
 final class Dashboard: ObservableObject {
     @Published private(set) var access=SystemInfo.support
     private var seenWake=SwitchReport.lastWake
+    // macOS can temporarily take over EPP without changing the table revision.
+    // Never resurrect an earlier boot/daemon confirmation when control returns.
+    private var lastOverride:TimeInterval?
+    private var evidenceSince:TimeInterval? {
+        guard let lastOverride else {return seenWake}
+        return max(lastOverride,seenWake ?? 0)
+    }
     private var seenRevision=SystemInfo.revision
     private var probeRunning=false
     private var pendingProbe=false
@@ -166,6 +173,10 @@ final class Dashboard: ObservableObject {
     private struct Saved: Codable { let boot:String; let reading:Reading; let verifiedAt:TimeInterval? }
     init() {
         _=sampler.read()
+        if access.systemOverride != nil {
+            lastOverride=Date().timeIntervalSince1970
+            UserDefaults.standard.removeObject(forKey:cacheKey)
+        }
         if access.supported, let data=UserDefaults.standard.data(forKey:cacheKey),
            let saved=try? JSONDecoder().decode(Saved.self,from:data),
            saved.boot==boot, saved.reading.revision==SystemInfo.revision, saved.reading.levels.count==8,
@@ -241,6 +252,7 @@ final class Dashboard: ObservableObject {
         let prior=access
         SystemInfo.publish(next)
         access=next
+        if next.systemOverride != nil {lastOverride=Date().timeIntervalSince1970}
         if prior.factoryEPP != next.factoryEPP {
             if reading != nil {clearReading()}
             lastSwitch=nil
@@ -441,7 +453,7 @@ final class Dashboard: ObservableObject {
         }
         let report=SwitchReport.current(rules:rules,session:boot)
         consumeSwitch(report,source:source,target:target,initial:initial,
-                      wake:seenWake,now:Date().timeIntervalSince1970)
+                      wake:evidenceSince,now:Date().timeIntervalSince1970)
     }
     // A boot profile is a saved request, not proof the current power assignment
     // is still active. Only a recent matching daemon report or a later direct
@@ -528,7 +540,7 @@ final class Dashboard: ObservableObject {
         startup=current
         guard access.supported,assignedEPP==nil,manualVerification==nil,automation != .incomplete else {return}
         if let saved=current.record,
-           saved.verifiedSinceWake(boot,SystemInfo.revision,wake:seenWake,now:Date().timeIntervalSince1970) {
+           saved.verifiedSinceWake(boot,SystemInfo.revision,wake:evidenceSince,now:Date().timeIntervalSince1970) {
             if initial || reading==nil {
                 reading=saved.reading
                 if initial || number==initialTarget {select(saved.reading.value)}

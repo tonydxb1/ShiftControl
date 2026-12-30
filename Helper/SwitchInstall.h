@@ -85,6 +85,10 @@ static bool previousSwitchImage(const char *path) {
             0xa4,0x00,0x91,0x59,0x96,0xb9,0x4d,0xc7,0x3f,0x13,0xa4,0x12,0x56,0xf4,0xa1,0x38,
             0x46,0x28,0x50,0xc2,0x72,0x6e,0xce,0x23,0x2d,0x2a,0x55,0xef,0x4d,0x70,0xba,0xb8
         }},
+        {89616,{ // 1.9 beta, published build 12
+            0x91,0x80,0x78,0x37,0xd0,0xf7,0x34,0xaf,0x02,0x40,0x9e,0x42,0x31,0x2d,0xcd,0xac,
+            0x55,0x4a,0xb9,0xa0,0xfa,0xd5,0x47,0xf1,0x79,0xb9,0xeb,0x10,0xf3,0x74,0x67,0x19
+        }},
 #ifdef STARTUP_FIXTURE
         {35,{
             0xc0,0x66,0x69,0x2a,0x07,0xbc,0xd1,0xd0,0xdc,0xd1,0xa8,0xcd,0x29,0x32,0x75,0x03,
@@ -100,15 +104,16 @@ static bool previousSwitchImage(const char *path) {
     int fd=open(path,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
     if (fd<0) return false;
     struct stat s;
-    const unsigned char *expected=NULL;
+    // Two signed builds can have the same size. Compare the digest against
+    // every release of that size instead of trusting the last table entry.
+    bool knownSize=false;
     if (fstat(fd,&s)==0 && S_ISREG(s.st_mode) && s.st_uid==FILE_OWNER && s.st_nlink==1 &&
-        (s.st_mode&07777)==0755) {
+        (s.st_mode&07777)==0755)
         for (size_t i=0;i<sizeof releases/sizeof *releases;i++)
-            if (s.st_size==releases[i].length) expected=releases[i].digest;
-    }
+            if (s.st_size==releases[i].length) knownSize=true;
     CC_SHA256_CTX hash;
     unsigned char block[4096],digest[CC_SHA256_DIGEST_LENGTH];
-    bool ok=expected && CC_SHA256_Init(&hash);
+    bool ok=knownSize && CC_SHA256_Init(&hash);
     size_t remaining=ok?(size_t)s.st_size:0;
     while (ok && remaining) {
         ssize_t n=read(fd,block,remaining<sizeof block?remaining:sizeof block);
@@ -118,7 +123,10 @@ static bool previousSwitchImage(const char *path) {
         remaining-=(size_t)n;
     }
     close(fd);
-    return ok && CC_SHA256_Final(digest,&hash) && !memcmp(digest,expected,sizeof digest);
+    if (!ok || !CC_SHA256_Final(digest,&hash)) return false;
+    for (size_t i=0;i<sizeof releases/sizeof *releases;i++)
+        if (s.st_size==releases[i].length && !memcmp(digest,releases[i].digest,sizeof digest)) return true;
+    return false;
 }
 
 static bool startUpgradedSwitch(SwitchRules expected) {

@@ -9,8 +9,7 @@ esac
 host=$(sw_vers -productVersion | cut -d. -f1,2)
 case "$host" in
     10.[0-4]) echo "This monitor requires Mac OS X 10.5 or later." >&2; exit 1 ;;
-    10.5) target=10.5 ;;
-    *) target=10.6 ;;
+    *) target=10.5 ;;
 esac
 target=${MACOSX_DEPLOYMENT_TARGET:-$target}
 out="Build/legacy-$arch"
@@ -37,7 +36,7 @@ compile Legacy/Monitor.m -o "$app/Contents/MacOS/ShiftControlLegacy"
 if [ "$old_start" = yes ]; then
     otool -l "$app/Contents/MacOS/ShiftControlLegacy" | awk '
         $1 == "cmd" && $2 == "LC_UNIXTHREAD" { found = 1 }
-        $1 == "cmd" && $2 == "LC_MAIN" { modern = 1 }
+        $1 == "cmd" && ($2 == "LC_MAIN" || $2 == "LC_DYLD_CHAINED_FIXUPS") { modern = 1 }
         END { exit !(found && !modern) }
     ' || { echo "This linker did not produce a pre-10.8 executable. Try an older Xcode." >&2; exit 1; }
 fi

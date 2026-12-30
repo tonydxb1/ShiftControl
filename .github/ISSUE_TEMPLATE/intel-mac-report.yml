@@ -14,6 +14,7 @@ body:
     attributes:
       label: Which build did you try?
       options:
+        - ShiftControl 1.9 beta (build 13)
         - ShiftControl 1.9 beta (build 12)
         - Legacy (Intel 64-bit)
         - Classic (Core Duo)

@@ -168,7 +168,7 @@ struct HelpPanel: View {
             }
             Text("Comparing settings").font(.headline).foregroundColor(Paint.mint)
             Text("Keep the workload steady for 10 seconds before and after a change. A dashed line marks each change. The arrow compares the two averages. Hover over the last minute of readings to inspect individual samples.")
-            Text("Frequency averages active CPU time across reporting threads. Temperature comes from a CPU sensor. Missing readings leave gaps. The CPU limit is a separate ceiling.")
+            Text("Frequency averages active CPU time across reporting threads. CPU proximity measures near the processor and can be cooler than the die. Missing readings leave gaps. The CPU limit is a separate ceiling.")
             if model.access.lowPowerSupported {
                 Text("Low Power Mode changes only the current power profile and persists across restarts.")
             }
@@ -201,7 +201,7 @@ private struct MonitoringOverview: View {
                 detail("Power source",model.source.0)
             }.padding(16).background(RoundedRectangle(cornerRadius:12).fill(Paint.surface))
             Rectangle().fill(Paint.line).frame(height:1)
-            Label("EPP controls unavailable",systemImage:"info.circle")
+            Label(model.access.systemOverride == nil ? "EPP controls unavailable" : "macOS controls EPP",systemImage:"info.circle")
                 .font(.system(size:15,weight:.semibold)).foregroundColor(Paint.orange)
             Text(model.access.eppReason).fixedSize(horizontal:false,vertical:true)
             Text(model.access.lowPowerSupported

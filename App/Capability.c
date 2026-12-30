@@ -8,18 +8,46 @@ bool shiftPowerSupported(void) {
     Profile p=settings();
     return p.battery>=0 && p.adapter>=0;
 }
-const char *shiftEPPStatus(int *factoryEPP) {
+const char *shiftEPPStatus(int *factoryEPP,int *overrideEPP) {
     Values defaults={0};
-    const char *reason=eligibility(&defaults);
+    const char *reason=probeEligibility(&defaults,overrideEPP);
     if (factoryEPP) *factoryEPP=reason ? -1 : defaults.base;
     return reason;
 }
 
-int shiftAppleProfileCount(void) {
+bool shiftXCPMDevicePresent(void) {
+    struct stat s;
+    return !lstat("/dev/xcpm",&s) && S_ISCHR(s.st_mode) && s.st_uid==0;
+}
+
+void shiftDescribeAppleProfiles(char *out,size_t size) {
+    if (!out || !size) return;
     const Model *model=currentModel();
-    if (!model) return -1;
-    Values defaults={0};
-    return appleDefaults(model,NULL,&defaults);
+    if (!model) {
+        snprintf(out,size,"No matching board in the EPP model list.");
+        return;
+    }
+    CFPropertyListRef root=loadResource(model);
+    StockSummary s=summarizeResource(root);
+    if (root) CFRelease(root);
+    if (!s.total) {
+        snprintf(out,size,"Board matched. %s",s.problem);
+    } else if (s.problem[0]) {
+        snprintf(out,size,"Board matched, %d of %d vectors valid individually.\n              %s",s.valid,s.total,s.problem);
+    } else {
+        char steps[32],override[32];
+        if (s.steps>0) snprintf(steps,sizeof(steps),"%d steps",s.steps);
+        else snprintf(steps,sizeof(steps),"varying step counts");
+        switch (s.fileOverride) {
+            case NoOverride: snprintf(override,sizeof(override),"absent"); break;
+            case MixedOverride: snprintf(override,sizeof(override),"varies by vector"); break;
+            case InvalidOverride: snprintf(override,sizeof(override),"invalid or duplicated"); break;
+            default: snprintf(override,sizeof(override),"%d",s.fileOverride);
+        }
+        snprintf(out,size,"Board matched, %d of %d Apple vectors valid (v2, %s%s)\n"
+                          "Apple profile Base EPP %d, stored override %s",
+                 s.valid,s.total,steps,s.scale13 ? ", 13% scale" : "",s.baseEPP,override);
+    }
 }
 bool shiftCPUOffersEPP(void) {
     unsigned a,b,c,d;

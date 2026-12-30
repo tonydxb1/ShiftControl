@@ -129,7 +129,7 @@ func exerciseCompatibility(delegate:Delegate) {
     let edit=NSApp.mainMenu!.items[0].submenu!.item(withTitle:"Edit Presets…")!
     let original=model.access
     let absent=ControlSupport(factoryEPP:nil,eppReason:"Waiting for XCPM",lowPowerSupported:false)
-    let overridden=ControlSupport(factoryEPP:nil,eppReason:"System override",lowPowerSupported:true)
+    let overridden=ControlSupport(factoryEPP:nil,eppReason:"System override",lowPowerSupported:true,systemOverride:120)
     let ready=ControlSupport(factoryEPP:146,eppReason:"",lowPowerSupported:true)
     let base=Reading(levels:Array(repeating:185,count:8),revision:SystemInfo.revision ?? 1)
     model.prepareControlTests()
@@ -156,9 +156,13 @@ func exerciseCompatibility(delegate:Delegate) {
     model.reading=base
     expectRows(overridden)
     precondition(model.reading==nil && model.number==73 && model.access.lowPowerSupported)
+    precondition(model.access.systemOverride==120 && model.access.eppReason.contains("120"))
+    expectRows(ControlSupport(factoryEPP:nil,eppReason:"",lowPowerSupported:true,systemOverride:144))
+    precondition(model.access.systemOverride==144 && model.reading==nil)
     model.applyManually(185)
     precondition(model.previewActions.isEmpty)
     expectRows(ready)
+    precondition(model.access.systemOverride==nil && model.reading==nil)
     model.reading=base
     model.previewWake(readAt:119,wakeAt:120)
     precondition(model.reading==nil && model.number==73)

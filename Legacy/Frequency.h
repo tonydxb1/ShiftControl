@@ -11,6 +11,8 @@ typedef struct {
     double ghz;
     CounterSet previous;
     NSTimeInterval time;
+    NSTimeInterval retryAt;
+    unsigned failedSamples;
     void *library;
     CFMutableDictionaryRef channels;
     CFTypeRef subscription;
@@ -178,9 +180,26 @@ static double nextGHz(Frequency *clock, const CounterSet *current, NSTimeInterva
     return value >= 0.05 && value <= 6 ? value : -1;
 }
 
-static double activeGHz(Frequency *clock) {
-    if (!clock->subscription) return -1;
+// Some Intel machines publish the channels after the app starts. Retry
+// discovery at most every 30 s, and discard both baselines after a loss.
+static double pollFrequency(Frequency *clock, NSTimeInterval now, void (*start)(Frequency *)) {
+    if (!clock->subscription) {
+        if (!clock->retryAt) clock->retryAt = now + 30;
+        if (now < clock->retryAt && clock->retryAt-now <= 30) return -1;
+        stopFrequency(clock);
+        start(clock);
+        if (!clock->subscription) { clock->retryAt = now + 30; return -1; }
+    }
     CounterSet current = {0};
-    snapshot(clock, &current);
-    return nextGHz(clock, &current, [NSDate timeIntervalSinceReferenceDate]);
+    if (snapshot(clock, &current)) clock->failedSamples = 0;
+    else if (++clock->failedSamples >= 3) {
+        stopFrequency(clock);
+        clock->retryAt = now + 30;
+        return -1;
+    }
+    return nextGHz(clock, &current, now);
+}
+
+static double activeGHz(Frequency *clock) {
+    return pollFrequency(clock, [NSDate timeIntervalSinceReferenceDate], startFrequency);
 }

@@ -146,6 +146,34 @@ static void periodicChecks(SwitchRules rules) {
     assert(writeRules(rules) && stepSwitch(&last) && !last.manual);
     checkLive(4,uniform(203));
     checkStatus(ON_BATTERY,3,203,7);
+
+    // XCPM can take control and silently revert the table between ticks.
+    // A cached successful automatic report must not survive the takeover.
+    unsigned opens=device.opens;
+    now+=1000;
+    device.override=true;
+    device.live=stock;
+    assert(!stepSwitch(&last) && device.opens==opens);
+    checkLive(4,factory);
+    checkStatus(ON_BATTERY,3,203,0);
+    now+=1000;
+    assert(!stepSwitch(&last) && device.opens==opens);
+    device.override=false;
+    assert(stepSwitch(&last) && device.opens==opens+1);
+    checkLive(5,uniform(203));
+    checkStatus(ON_BATTERY,3,203,8);
+    checkSaved(8,uniform(203));
+
+    // Preserve a manual preference across a system override, even if its
+    // marker was saved after the last automatic check at the same revision.
+    device.live=stock;
+    assert(recordManual(supply,factory,8));
+    device.override=true;
+    assert(stepSwitch(&last) && last.manual);
+    device.override=false;
+    assert(stepSwitch(&last) && last.manual && device.opens==opens+1);
+    assert(statusMatches(true,supply,rules.battery,8));
+    checkLive(5,factory);
 }
 
 static void switchFlow(void) {

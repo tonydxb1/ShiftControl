@@ -65,6 +65,16 @@ int main(void) {
         assert(compatible() && !currentModel());
         board=models[i].board;
         assert(currentModel()==&models[i] && !compatible());
+        int observed=-2;
+        assert(!checkPolicy(&observed) && observed==0);
+        for (overrideValue=1;overrideValue<=255;overrideValue++) {
+            assert(checkPolicy(&observed) && observed==overrideValue);
+            assert(compatible());
+        }
+        assert(checkPolicy(&observed) && observed==-1);
+        overrideValue=-1;
+        assert(checkPolicy(&observed) && observed==-1);
+        overrideValue=0;
         Values actual={0};
         assert(appleDefaults(&models[i],NULL,&actual));
         int expected=!strcmp(machine,"MacBookPro13,2") || !strcmp(machine,"MacBookPro14,2") ? 146 :

@@ -1,10 +1,14 @@
 // Fixed host capability fixture for Swift parsing and non-elevated transport.
 // The real hardware checks are exercised separately in TransactionTests.
 #include "../App/Capability.h"
-#include <stddef.h>
+#include <stdio.h>
 
 bool shiftIntelNotebook(void) { return true; }
 bool shiftPowerSupported(void) { return true; }
-const char *shiftEPPStatus(int *epp) { *epp=128; return NULL; }
-int shiftAppleProfileCount(void) { return 3; }
+const char *shiftEPPStatus(int *epp,int *overrideEPP) { *epp=128; *overrideEPP=0; return NULL; }
+void shiftDescribeAppleProfiles(char *out,size_t size) {
+    snprintf(out,size,"Board matched, 3 of 3 Apple vectors valid (v2, 7 steps)\n"
+                      "Apple profile Base EPP 128, stored override absent");
+}
+bool shiftXCPMDevicePresent(void) { return true; }
 bool shiftCPUOffersEPP(void) { return true; }

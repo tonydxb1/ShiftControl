@@ -111,6 +111,96 @@ static inline int validateResource(CFPropertyListRef root,const Vector *live,Val
     *defaults=common;
     return (int)count;
 }
+
+// For the one-shot compatibility report only. Never use a partial count or
+// an override stored on disk to authorize a write or infer the live policy.
+enum { NoOverride=-1, MixedOverride=-2, InvalidOverride=-3 };
+typedef struct {
+    int total, valid, steps, baseEPP, fileOverride;
+    bool scale13;
+    char problem[160];
+} StockSummary;
+
+static inline int resourceOverride(const Vector *v) {
+    int result=NoOverride;
+    for (int i=0;i<16;i++) {
+        const Variable *p=&v->vars[i];
+        if (strncmp(p->name,"epp_override",sizeof(p->name))) continue;
+        if (result!=NoOverride || p->type!=0 || p->number>255) return InvalidOverride;
+        result=(int)p->number;
+    }
+    return result;
+}
+
+static inline StockSummary summarizeResource(CFPropertyListRef root) {
+    StockSummary s={.baseEPP=-1,.fileOverride=NoOverride};
+    CFTypeRef profile=dictionaryValue(root,CFSTR("IOPlatformPowerProfile"));
+    CFArrayRef vectors=dictionaryValue(profile,CFSTR("FrequencyVectors"));
+    if (!root || !profile || !vectors || CFGetTypeID(vectors)!=CFArrayGetTypeID()) {
+        const char *why=!root ? "Apple profile could not be loaded or verified." :
+                        !profile ? "Missing Apple power profile." : "Missing or invalid frequency vector array.";
+        snprintf(s.problem,sizeof(s.problem),"%s",why);
+        return s;
+    }
+    CFIndex count=CFArrayGetCount(vectors);
+    if (count<1 || count>32) {
+        snprintf(s.problem,sizeof(s.problem),"Unexpected vector count %ld (expected 1–32).",(long)count);
+        return s;
+    }
+    s.total=(int)count;
+    for (int i=0;i<s.total;i++) {
+        CFDataRef blob=CFArrayGetValueAtIndex(vectors,i);
+        if (!blob || CFGetTypeID(blob)!=CFDataGetTypeID()) {
+            if (!s.problem[0]) snprintf(s.problem,sizeof(s.problem),"Vector %d is not binary data.",i+1);
+            continue;
+        }
+        CFIndex length=CFDataGetLength(blob);
+        if (length!=sizeof(Vector)) {
+            if (!s.problem[0]) snprintf(s.problem,sizeof(s.problem),"Vector %d is %ld bytes (expected %zu).",i+1,(long)length,sizeof(Vector));
+            continue;
+        }
+        Vector v;
+        memcpy(&v,CFDataGetBytePtr(blob),sizeof(v));
+        int steps=0;
+        while (steps<32 && v.steps[steps].type) steps++;
+        Values stock={0};
+        if (!stockValues(&v,&stock)) {
+            if (!s.problem[0]) {
+                const char *why=inspect(&v,&stock);
+                if (!why) {
+                    Values expected=uniform(stock.base);
+                    expected.qos[classIndex("REALTIME_SHORT")]=0;
+                    if (!stock.base) why="Missing nonzero base EPP.";
+                    else if (!equalValues(expected,stock)) why="Unexpected workload EPP defaults.";
+                    else why="Unexpected 12% scale in the stored Apple vector.";
+                }
+                snprintf(s.problem,sizeof(s.problem),"Vector %d (v%u, %d steps) %s",i+1,v.version,steps,why);
+            }
+            continue;
+        }
+        int override=resourceOverride(&v);
+        if (!s.valid) {
+            s.steps=steps;
+            s.fileOverride=override;
+        } else {
+            if (s.steps!=steps) s.steps=-1;
+            if (s.fileOverride==InvalidOverride || override==InvalidOverride) s.fileOverride=InvalidOverride;
+            else if (s.fileOverride!=override) s.fileOverride=MixedOverride;
+        }
+        for (int j=0;j<16;j++) {
+            const Class *c=&v.classes[j];
+            if (!c->name[0]) continue;
+            for (int k=c->lo;k<=c->hi;k++) if (c->scale[k]==13) s.scale13=true;
+        }
+        s.valid++;
+    }
+    // Keep the same all-or-nothing factory validation as the actual helper.
+    Values defaults={0};
+    if (validateResource(root,NULL,&defaults)) s.baseEPP=defaults.base;
+    else if (!s.problem[0]) snprintf(s.problem,sizeof(s.problem),"Apple vectors disagree on EPP defaults.");
+    return s;
+}
+
 static inline int appleDefaults(const Model *model,const Vector *live,Values *defaults) {
     if (!model) return 0;
     // Helpers are single-threaded. Cache the immutable system resource for

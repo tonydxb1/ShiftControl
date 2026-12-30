@@ -67,7 +67,10 @@ static inline bool supportsPower(void) {
     int mode=integer("machdep.xcpm.lpm_enabled");
     return mode==0 || mode==1;
 }
-static inline const char *compatible(void) {
+// Return the observed override with the decision. A second sysctl read from
+// the UI could otherwise pair a stale reason with a different value.
+static inline const char *checkPolicy(int *overrideOut) {
+    if (overrideOut) *overrideOut=-1;
     if (!intelNotebook()) return "Requires a physical Intel MacBook Pro.";
     unsigned a,b,c,d;
     if (!__get_cpuid(6,&a,&b,&c,&d) || !(a&(1u<<7)) || !(a&(1u<<10)))
@@ -76,17 +79,21 @@ static inline const char *compatible(void) {
     int darwin=darwinVersion();
     if (darwin<20 || darwin>25) return "Unsupported macOS kernel for EPP.";
     int override=integer("machdep.xcpm.epp_override");
+    if (override<0 || override>255) return "The macOS EPP override state is unavailable or invalid.";
+    if (overrideOut) *overrideOut=override;
     if (override>0) return "macOS has an active EPP override.";
-    if (integer("machdep.xcpm.mode")!=1 || integer("machdep.xcpm.pcps_mode")!=0 ||
-        override!=0 || integer("machdep.xcpm.vectors_loaded_count")<1)
-        return "macOS has no compatible active XCPM policy.";
+    if (integer("machdep.xcpm.mode")!=1) return "macOS CPU power management (XCPM) is inactive or unavailable.";
+    if (integer("machdep.xcpm.pcps_mode")!=0) return "The macOS per-core power mode is unsupported or unavailable.";
+    if (integer("machdep.xcpm.vectors_loaded_count")<1) return "Waiting for macOS to load its CPU power profile.";
     return NULL;
 }
-static inline const char *eligibility(Values *defaults) {
-    const char *problem=compatible();
+static inline const char *compatible(void) { return checkPolicy(NULL); }
+static inline const char *probeEligibility(Values *defaults,int *overrideOut) {
+    const char *problem=checkPolicy(overrideOut);
     if (problem) return problem;
     if (!appleDefaults(currentModel(),NULL,defaults)) return "No compatible Apple frequency profile.";
     struct stat s;
     if (lstat("/dev/xcpm",&s) || !S_ISCHR(s.st_mode) || s.st_uid!=0) return "XCPM device unavailable.";
     return NULL;
 }
+static inline const char *eligibility(Values *defaults) { return probeEligibility(defaults,NULL); }

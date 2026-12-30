@@ -32,13 +32,28 @@ struct ControlSupport: Equatable {
     let factoryEPP: Int?
     let eppReason: String
     let lowPowerSupported: Bool
+    let systemOverride: Int?
     var supported: Bool { factoryEPP != nil }
+
+    init(factoryEPP:Int?, eppReason:String, lowPowerSupported:Bool, systemOverride:Int?=nil) {
+        self.lowPowerSupported=lowPowerSupported
+        if let n=systemOverride, (1...255).contains(n) {
+            self.factoryEPP=nil
+            self.systemOverride=n
+            self.eppReason="macOS reports an EPP override of \(n). ShiftControl pauses EPP changes until the override clears."
+        } else {
+            self.factoryEPP=factoryEPP
+            self.systemOverride=nil
+            self.eppReason=eppReason
+        }
+    }
 
     static func probe(knownPower: Bool? = nil) -> ControlSupport {
         let power = knownPower ?? shiftPowerSupported()
-        var value: Int32 = -1
-        if let message = shiftEPPStatus(&value) {
-            return ControlSupport(factoryEPP:nil,eppReason:String(cString:message),lowPowerSupported:power)
+        var value: Int32 = -1, overrideValue: Int32 = -1
+        if let message = shiftEPPStatus(&value,&overrideValue) {
+            return ControlSupport(factoryEPP:nil,eppReason:String(cString:message),lowPowerSupported:power,
+                                  systemOverride:Int(overrideValue))
         }
         return ControlSupport(factoryEPP:Int(value),eppReason:"",lowPowerSupported:power)
     }

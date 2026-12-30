@@ -98,8 +98,12 @@ static bool updateSwitch(SwitchState *last) {
     }
     if (!target.kind) return true;
     bool reloaded=revision!=last->revision;
+    // macOS may assert an override while the vector counter is unchanged.
+    // Retire SS1 promptly and verify again when it clears. A manual SM1
+    // marker still belongs to the user and must not be replaced here.
     if (!last->failures && !reloaded && now<last->verifyAt &&
-        (!last->settleAt || now<last->settleAt)) return true;
+        (!last->settleAt || now<last->settleAt) &&
+        (last->manual || integer("machdep.xcpm.epp_override")==0)) return true;
     // A user Apply or Apple defaults can advance the same counter as macOS.
     // Only the interactive helper originates an override, under our lock.
     if (statusMatches(true,source,target,revision)) {

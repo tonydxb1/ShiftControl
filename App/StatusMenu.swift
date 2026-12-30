@@ -12,6 +12,7 @@ struct MenuSummary: View {
     }
     private var status:String {
         if model.busy { return "Waiting for administrator approval…" }
+        if let n=model.access.systemOverride {return "macOS EPP override · \(n) · Read-only"}
         if !model.access.supported {return "EPP unavailable · Open for details"}
         if let issue=model.automaticIssue {return issue.components(separatedBy:". ").first ?? issue}
         if let n=model.note,n.contains("unverified") || n.contains("Waiting") || n.contains("cancelled") {return n}
@@ -62,7 +63,7 @@ struct MenuSummary: View {
                 Spacer()
                 divider
                 Spacer()
-                metric("CPU temp",sample?.temperature.map(Metric.temperature.format) ?? "—","°C",Paint.orange)
+                metric(model.history.proximity ? "Near CPU" : "CPU temp",sample?.temperature.map(Metric.temperature.format) ?? "—","°C",Paint.orange)
             }
             HStack(spacing:6) {
                 Image(systemName:status.hasPrefix("Auto ·") ? "arrow.triangle.2.circlepath" : "info.circle")

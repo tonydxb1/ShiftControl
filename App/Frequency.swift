@@ -44,7 +44,9 @@ struct FrequencyCounters {
 
     mutating func record(_ name: String, _ value: @autoclosure () -> Int64) {
         let fields = name.split(whereSeparator: { $0.isWhitespace })
-        guard fields.count == 2, let id = Int(fields[1]), id >= 0 else { return }
+        // Int("+0") and Int("-0") both alias the real thread 0.
+        guard fields.count == 2, fields[1].utf8.allSatisfy({ (48...57).contains($0) }),
+              let id = Int(fields[1]) else { return }
         let field: WritableKeyPath<Pair,Int64>
         switch fields[0] {
         case "MSR_IA32_ACNT", "MSR_IA32_APERF": field = \.actual
@@ -136,6 +138,13 @@ struct IOReportAPI {
 // Some OS builds expose the subgroup but omit its actual/reference counter
 // pairs. A nonempty channel list alone does not establish a usable source.
 enum FrequencyDiscovery {
+    // The full CPU group can contain unrelated entries. A single unexpected
+    // row must not discard all the usable thread counters in the group.
+    static func rows(in data: CFDictionary) -> [NSDictionary] {
+        guard let rows = (data as NSDictionary)["IOReportChannels"] as? [Any] else { return [] }
+        return rows.compactMap { $0 as? NSDictionary }
+    }
+
     static func select<Source>(_ open:(String?) -> Source?,
                                sample:(Source) -> FrequencyCounters?) -> Source? {
         for subgroup:String? in ["msr",nil] {
@@ -159,7 +168,7 @@ private final class FrequencySource {
     private init?(api:IOReportAPI,subgroup:String?) {
         self.api=api
         guard let available=api.copyGroup("pmtelemetry_cpu" as CFString,subgroup as CFString?,0,0,0)?.takeRetainedValue(),
-              let rows=(available as NSDictionary)["IOReportChannels"] as? [NSDictionary], !rows.isEmpty,
+              !FrequencyDiscovery.rows(in: available).isEmpty,
               let selected=CFDictionaryCreateMutableCopy(nil,0,available) else {return nil}
         var accepted:Unmanaged<CFMutableDictionary>?
         defer { accepted?.release() }
@@ -169,10 +178,9 @@ private final class FrequencySource {
     }
 
     func snapshot() -> FrequencyCounters? {
-        guard let data=api.sample(subscription,channels,nil)?.takeRetainedValue(),
-              let rows=(data as NSDictionary)["IOReportChannels"] as? [NSDictionary] else {return nil}
+        guard let data=api.sample(subscription,channels,nil)?.takeRetainedValue() else {return nil}
         var result=FrequencyCounters()
-        for row in rows {
+        for row in FrequencyDiscovery.rows(in: data) {
             let channel=row as CFDictionary
             guard let name=api.channelName(channel)?.takeUnretainedValue() as String? else {continue}
             result.record(name,api.integer(channel,0))

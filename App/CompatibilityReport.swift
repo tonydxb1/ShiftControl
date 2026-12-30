@@ -13,24 +13,26 @@ enum CompatibilityReport {
         print("CPU           \(SystemInfo.cpu)")
         print("SpeedStep     \(SystemInfo.step ? "CPU reports EST" : "unavailable")")
         print("Low Power     \(SystemInfo.lowPowerSupported ? "supported" : "unavailable")")
-        if let n=SystemInfo.factoryEPP {
-            print("Speed Shift   Candidate • Apple base EPP \(n)")
+        let support=SystemInfo.support
+        if support.supported {
+            print("Speed Shift   Candidate • live table unverified")
             print("              Read EPP in the app to verify the live macOS table.")
         } else {
-            print("Speed Shift   \(SystemInfo.eppReason)")
+            print("Speed Shift   \(support.eppReason)")
         }
         guard SystemInfo.intelMacBookPro else { return }
-        let count=shiftAppleProfileCount()
         print("CPU flags     \(shiftCPUOffersEPP() ? "HWP and EPP" : "no hardware EPP")")
-        if count>=0 {
-            print("Profiles      Board matched, \(count) compatible Apple vectors")
-            func state(_ key:String) -> String {
-                SystemInfo.int("machdep.xcpm."+key).map(String.init) ?? "unavailable"
-            }
-            print("XCPM          mode \(state("mode")), PCPS \(state("pcps_mode")), EPP override \(state("epp_override"))")
-        } else {
-            print("Profiles      No matching board in the EPP model list")
+        var profiles=[CChar](repeating:0,count:384)
+        shiftDescribeAppleProfiles(&profiles,profiles.count)
+        print("Profiles      \(String(cString:profiles))")
+        func state(_ key:String) -> String {
+            SystemInfo.int("machdep.xcpm."+key).map(String.init) ?? "unavailable"
         }
+        let revision=SystemInfo.revision.map(String.init) ?? "unavailable"
+        let device=shiftXCPMDevicePresent() ? "present" : "unavailable"
+        let overrideValue=support.systemOverride.map(String.init) ?? state("epp_override")
+        print("XCPM          device \(device), live profile revision \(revision)")
+        print("              mode \(state("mode")), PCPS \(state("pcps_mode")), live EPP override \(overrideValue)")
         let load=LoadSampler(), clock=IntelFrequency(), sensor=CPUTemperature()
         _=load.read()
         _=clock.readGHz()
@@ -44,7 +46,8 @@ enum CompatibilityReport {
             print("Active speed  unavailable")
         }
         if let temperature {
-            print(String(format:"Temperature   %.1f °C",temperature)+" (\(sensor.keys.joined(separator:", ")))")
+            let label=sensor.isProximity ? "CPU proximity " : "Temperature   "
+            print(label+String(format:"%.1f °C",temperature)+" (\(sensor.keys.joined(separator:", ")))")
         } else {
             print("Temperature   unavailable")
         }

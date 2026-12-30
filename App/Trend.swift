@@ -29,6 +29,8 @@ struct Trend: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var color: Color { metric == .frequency ? Paint.mint : Paint.orange }
+    private var proximity:Bool { metric == .temperature && history.proximity }
+    private var title:String { proximity ? "CPU proximity" : metric.title }
     private var symbol: String {
         if metric == .frequency { return "waveform.path.ecg" }
         if #available(macOS 13, *) { return "thermometer.medium" }
@@ -56,9 +58,14 @@ struct Trend: View {
     }
 
     private var tip: String {
-        let source = metric == .frequency
-            ? "Active-time average across CPU threads reporting Intel APERF and MPERF counters."
-            : "AppleSMC CPU temperature in °C. Uses the package or die sensor when available, otherwise the hottest reported CPU core."
+        let source:String
+        if metric == .frequency {
+            source="Active-time average across CPU threads reporting Intel APERF and MPERF counters."
+        } else if proximity {
+            source="AppleSMC TC0P measures near the CPU. It can be cooler than the CPU die."
+        } else {
+            source="AppleSMC CPU temperature in °C. Uses the package or die sensor when available, otherwise the hottest reported CPU core."
+        }
         return source + " Hover over the chart to inspect a reading. The dashed line marks a setting change. The arrow compares up to 10 seconds of samples before and after the last change."
     }
 
@@ -68,7 +75,7 @@ struct Trend: View {
                 .font(.system(size: 16, weight: .regular))
                 .foregroundColor(color)
                 .frame(width: 19)
-            Text(metric.title)
+            Text(title)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(Paint.ink)
             Spacer()
@@ -270,7 +277,7 @@ struct Trend: View {
         .padding(.horizontal, 18)
         .frame(height: 144)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(metric.title)
+        .accessibilityLabel(title)
         .accessibilityValue("\(display) \(metric.unit), \(context), last \(Int(history.span)) seconds")
         .accessibilityHint(tip)
     }

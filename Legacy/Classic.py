@@ -54,7 +54,7 @@ def power():
                 return u'Battery'
             if 'AC Power' in first:
                 return u'Power adapter'
-    except OSError:
+    except (OSError, IOError):  # Distinct exceptions on Python 2.
         pass
     return u'Power source unavailable'
 
@@ -72,19 +72,35 @@ def packet(port, key, info):
     return None
 
 
-def temperature():
+# Prefer package/die, then the hottest valid core, then labelled proximity.
+sensors = [('TCXC', u'CPU'), ('TC0D', u'CPU die'), ('TC0E', u'CPU')]
+sensors += [('TC%d%s' % (i, suffix), u'CPU core') for i in range(9) for suffix in ('C', 'c')]
+sensors.append(('TC0P', u'CPU proximity'))
+
+
+def temperature(cache=None):
     missing = u'Temperature unavailable'
-    service = io.IOServiceGetMatchingService(0, io.IOServiceMatching('AppleSMC'.encode('ascii')))
+    if not hasattr(io, 'IOConnectCallStructMethod'):
+        return missing
+    matching = io.IOServiceMatching('AppleSMC'.encode('ascii'))
+    if not matching:
+        return missing
+    service = io.IOServiceGetMatchingService(0, matching)
     if not service:
         return missing
     port = c_uint()
     try:
-        if io.IOServiceOpen(service, task, 0, byref(port)):
+        if io.IOServiceOpen(service, task, 0, byref(port)) or not port.value:
             return missing
     finally:
         io.IOObjectRelease(service)
     try:
-        for key, label in [('TC0D', u'CPU die'), ('TCXC', u'CPU'), ('TC0P', u'CPU proximity')]:
+        found = []
+        hottest = 0
+        result = missing
+        for key, label in cache or sensors:
+            if key == 'TC0P' and found:
+                break
             info = packet(port, key, True)
             if not info or info[28:36] != struct.pack('<I4s', 2, '87ps'.encode('ascii')):
                 continue
@@ -92,10 +108,17 @@ def temperature():
             if data:
                 degrees = struct.unpack('>h', data[48:50])[0] / 256.0
                 if 1 <= degrees <= 115:
-                    return u'%s   %.1f \u00b0C  (%s)' % (label, degrees, key)
+                    found.append((key, label))
+                    if degrees > hottest:
+                        hottest = degrees
+                        result = u'%s   %.1f \u00b0C  (%s)' % (label, degrees, key)
+                    if label != u'CPU core':
+                        break
+        if cache is not None and (not cache or not found):
+            cache[:] = found
+        return result
     finally:
         io.IOServiceClose(port)
-    return missing
 
 
 def sample():
@@ -118,10 +141,17 @@ def run():
         @objc.IBAction
         def refresh_(self, timer):
             current = snapshot()
+            # The next timer can fire long after sleep. Recheck the adapter
+            # immediately, even when the previous CPU snapshot had failed.
+            if current and (not self.previous or not 0 < current[0] - self.previous[0] <= 10):
+                self.poll = 0
+                self.sensors = []
             value = load(self.previous, current)
             self.previous = current
             self.item.setTitle_(u'CPU ...' if value is None else u'CPU %.0f%%' % value)
-            self.sensor.setTitle_(temperature())
+            if self.poll % 15 == 0:
+                self.sensors = []
+            self.sensor.setTitle_(temperature(self.sensors))
             if self.poll % 10 == 0:
                 self.source.setTitle_(power())
             self.poll += 1
@@ -149,6 +179,7 @@ def run():
     controller.item.setMenu_(menu)
     controller.previous = None
     controller.poll = 0
+    controller.sensors = []
     controller.refresh_(None)
     timer = NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
         2.0, controller, 'refresh:', None, True)

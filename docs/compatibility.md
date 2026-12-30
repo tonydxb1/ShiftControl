@@ -1,4 +1,4 @@
-# Intel MacBook Pro test builds • ShiftControl 1.9 build 12
+# Intel MacBook Pro test builds • ShiftControl 1.9 build 13
 
 **Start with the read-only check.** Extract the whole 1.9 beta folder and open **Check Compatibility.command** beside ShiftControl.app. The command samples the CPU for one second without requesting administrator access. It prints a report in Terminal. It does not collect a serial number, open a network connection or change a power setting. If Terminal closes automatically, run the following command from the extracted folder.
 
@@ -6,16 +6,16 @@
 ./ShiftControl.app/Contents/MacOS/ShiftControl --compatibility
 ```
 
-[Download the test builds](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
+[Public beta • build 12](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
 
-Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
+Include the build number in the issue title. If the public form only lists build 12, choose **Built from source** for this local build and put **1.9 build 13** in the title. Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
 
 | Mac and system | Choose this build | What to expect |
 | --- | --- | --- |
 | 2016–2020 Intel MacBook Pro on macOS 11 or later | ShiftControl 1.9 beta | Speed Shift on eligible configurations, monitoring and independent Low Power Mode detection |
 | Earlier Intel MacBook Pro on macOS 11 or later | ShiftControl 1.9 beta | Monitoring and any available Low Power Mode controls |
-| 64-bit Intel MacBook Pro running Mac OS X 10.6 through macOS 10.15 | ShiftControl Legacy | Read-only menu bar monitor. Frequency and temperature depend on exposed sensors |
-| 32-bit Core Duo or older OS X 10.5–10.6 installation | ShiftControl Classic | Experimental menu bar monitor using the system Python and PyObjC. No GHz display |
+| 64-bit Intel MacBook Pro running Mac OS X 10.5 through macOS 10.15 | ShiftControl Legacy build 4 | Read-only menu bar monitor. Frequency and temperature depend on exposed sensors |
+| 32-bit Core Duo or older OS X 10.5–10.6 installation | ShiftControl Classic build 4 | Experimental menu bar monitor using the system Python and PyObjC. No GHz display |
 
 Find your [Mac model identifier](https://support.apple.com/en-au/108052) with `sysctl -n hw.model`. Mac OS X Tiger and Apple silicon are outside these builds. Legacy and Classic cannot set EPP. Earlier CPUs without [Intel hardware-controlled performance states and the EPP feature](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=462) cannot use the 0–255 control. Enhanced SpeedStep is a separate capability managed by macOS.
 
@@ -23,7 +23,11 @@ The main app and Legacy have local ad-hoc signatures. Classic is unsigned. None 
 
 ## Reading the report
 
-**CPU flags** checks whether the processor advertises hardware-managed performance states and EPP. **Profiles** counts compatible Apple vectors on this Mac. **XCPM** shows whether macOS enabled the policy, its per-core mode and the live override value. Missing fields are marked unavailable. An active override prevents EPP writes even on a processor with hardware support. This report never writes a setting or requests administrator access.
+- **CPU flags** shows whether the processor advertises hardware-managed performance states and EPP.
+- **Profiles** counts the Mac’s Apple frequency tables, lists the format and number of steps, and flags the first problem if a profile fails validation. One incompatible table can disable writes for the whole board.
+- **Apple profile** gives factory values stored on disk. A stored override describes the profile, even when macOS has left it inactive.
+- **XCPM** reports the device, live profile revision, CPU power mode and live override. A live override of 0 means macOS reports no override. The CPU’s preference can still be higher than 0. A live override of 1–255 pauses EPP writes. The dashboard and menu show the override separately from a verified policy reading.
+- **CPU proximity** means the only temperature available was near the CPU. It can be cooler than the processor. A switch between proximity and processor sensors starts a fresh temperature trace and keeps frequency history intact.
 
 If the CPU service is still loading at login, ShiftControl checks again in the dashboard and menu. After sleep, the app discards pre-wake readings until it receives new confirmation. Keep any earlier version with active background services installed until you are ready to migrate.
 
@@ -31,7 +35,7 @@ If the CPU service is still loading at login, ShiftControl checks again in the d
 
 The app checks the Intel CPU, hardware model and board pairing, Darwin kernel 20–25, XCPM state, device and Apple's local X86PlatformPlugin profiles. The separate **Read EPP** button requests administrator approval to read the live XCPM v2 policy and compare it with the matching Apple profile. A successful read verifies the table at that moment. It does not measure a hardware EPP register or guarantee a particular CPU speed. Incompatible tables, unknown formats, active overrides and undetected hardware prevent EPP changes.
 
-The following numbers were extracted from Ventura 13.7.8 build 22H730. Other systems can differ. The app reads the local resources on each Mac. It never writes the table from another model. The [model and board list](../Helper/Models.def) uses [published board identifiers](https://github.com/dortania/OpenCore-Legacy-Patcher/blob/main/opencore_legacy_patcher/datasets/smbios_data.py).
+The table uses resources from Ventura 13.7.8 build 22H730. On 2016 MacBook Pros, [Apple lists Monterey as the newest compatible system](https://support.apple.com/en-us/108052). We especially need reports from those Macs running Monterey. The local Ventura files cannot verify their live settings. The app reads the local resources on each Mac. It never writes the table from another model. The [model and board list](../Helper/Models.def) uses [published board identifiers](https://github.com/dortania/OpenCore-Legacy-Patcher/blob/main/opencore_legacy_patcher/datasets/smbios_data.py).
 
 | Model | Local profiles tested | Frequency steps | Apple base EPP | Physical verification |
 | --- | ---: | ---: | ---: | --- |
@@ -67,6 +71,8 @@ Only run an administrator command for code you trust. No administrator command i
 
 ## Evidence for this beta
 
-- On the physical MacBookPro16,1, the new helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report returned active frequency across 16 threads and CPU temperature. A second build with the optional frequency library deliberately unavailable still showed CPU load, temperature and EPP eligibility. No beta job was installed.
+- **Published build 12** on the physical MacBookPro16,1. The earlier helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report returned active frequency across 16 threads and CPU temperature. A second build with the optional frequency library deliberately unavailable still showed CPU load, temperature and EPP eligibility. No beta job was installed.
+- **Local build 13** on the same Mac. The read-only check found all three Apple vectors, a seven-step table and a live override of zero. Five consecutive samples returned active speed across 16 threads and temperature. The two older monitors also returned CPU load, power source and temperature on Ventura. The build 13 helper was tested with simulated writes only.
+- **Simulated override transitions** covered a macOS override that restores the factory table without changing the revision counter. Auto Switch retired its earlier confirmation, made no request to the CPU device during the override, restored the assignment once the override cleared, and preserved a separate manual adjustment.
 - Offline tests exercised 41 Apple vector entries on a simulated XCPM device. Those 41 entries contain 26 distinct byte sequences. Tests covered every EPP value from 0 to 255, forced reapplication, restore, helper failures, power transitions, simulated wake, startup, overrides and rollback. Tests for the four entries on MacBookPro15,4 and 16,3 also covered apply, reapply, check and restore with the truncated scale in all three affected positions. The model tests include all 27 earlier Intel identifiers. No Apple resource data is packaged.
-- The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware. Older menu bar builds are experimental. The Legacy executable was checked for the pre-10.8 launch format. The Classic menu entry point was exercised with simulated 32-bit and 64-bit system calls. See the [Legacy notes](../Legacy/README.md).
+- The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware. Older menu bar builds are experimental. Legacy build 4 targets 10.5 and uses the pre-10.8 launch format. The Classic sample ran under Python 2.7.18 on Ventura. The Classic menu entry point was exercised with simulated 32-bit and 64-bit system calls. See the [Legacy notes](../Legacy/README.md).

@@ -45,6 +45,41 @@ static void checkSMC(void) {
     assert(celsius(&sample) < 0);
 }
 
+static int sensorPass, metadataCount;
+static BOOL fakeSensor(io_connect_t port, const char *key, BOOL info, SMCPacket *reply) {
+    assert(!port);
+    memset(reply, 0, sizeof(*reply));
+    if (info) metadataCount++;
+    int value;
+    if (sensorPass == 4 && !strcmp(key, "TC0E")) value = 66;
+    else if (sensorPass <= 1 && !strcmp(key, "TC0C")) value = sensorPass ? 78 : 58;
+    else if (sensorPass <= 1 && !strcmp(key, "TC2c")) value = 72;
+    else if (!strcmp(key, "TC1C")) value = 120; // Invalid sample.
+    else if (!strcmp(key, "TC0P")) value = 40;
+    else return NO;
+    if (info) {
+        reply->bytes[28] = 2;
+        memcpy(reply->bytes+32, "87ps", 4);
+    } else reply->bytes[48] = value;
+    return YES;
+}
+
+static void checkSensorSelection(void) {
+    Thermometer state = {0};
+    assert([sensorReading(&state, fakeSensor) hasSuffix:@"(TC2c)"]);
+    int initial = metadataCount;
+    sensorPass = 1;
+    assert([sensorReading(&state, fakeSensor) hasSuffix:@"(TC0C)"]);
+    assert(initial == metadataCount);
+    sensorPass = 2;
+    assert(!sensorReading(&state, fakeSensor));
+    closeThermometer(&state);
+    assert([sensorReading(&state, fakeSensor) hasPrefix:@"CPU proximity"]);
+    sensorPass = 4;
+    for (int i=1;i<15;i++) assert([sensorReading(&state, fakeSensor) hasPrefix:@"CPU proximity"]);
+    assert([sensorReading(&state, fakeSensor) hasSuffix:@"(TC0E)"]);
+}
+
 static void checkSource(void) {
     NSMutableDictionary *d = [NSMutableDictionary dictionary];
     assert(!batterySource(d));
@@ -55,6 +90,11 @@ static void checkSource(void) {
     assert(!batterySource(d));
     [d setObject:@"InternalBattery" forKey:@"Type"];
     [d setObject:@"AC Power" forKey:@"Power Source State"];
+    assert([batterySource(d) isEqual:@"Power adapter"]);
+    assert(!batterySource((NSDictionary *)[NSNull null]));
+    [d setObject:[NSNull null] forKey:@"Is Present"];
+    assert(!batterySource(d));
+    [d setObject:[NSNumber numberWithBool:YES] forKey:@"Is Present"];
     assert([batterySource(d) isEqual:@"Power adapter"]);
     [d setObject:[NSNumber numberWithBool:NO] forKey:@"Is Present"];
     assert(!batterySource(d));
@@ -151,6 +191,19 @@ static int64_t fakeValue(CFDictionaryRef row, int32_t index) {
     assert(row && index == 0);
     return 2222;
 }
+static int reconnects;
+static void reconnect(Frequency *f) {
+    if (++reconnects==1) return; // still waiting for the driver
+    attempts=0;
+    f->name=fakeName;
+    f->integer=fakeValue;
+    f->sample=fakeSample;
+    discoverChannels(f,fakeGroup,fakeSubscribe);
+}
+static CFDictionaryRef droppedSample(CFTypeRef subscription, CFMutableDictionaryRef channels, CFTypeRef context) {
+    assert(subscription && channels && !context);
+    return NULL;
+}
 static void checkDiscovery(void) {
     Frequency f = {0};
     f.name = fakeName;
@@ -162,6 +215,16 @@ static void checkDiscovery(void) {
     assert(f.previous.count == 1 && f.previous.rows[0].threadID == 73);
     stopFrequency(&f);
     assert(!f.subscription && !f.channels);
+    assert(pollFrequency(&f,1,reconnect)<0 && pollFrequency(&f,30,reconnect)<0 && !reconnects);
+    assert(pollFrequency(&f,31,reconnect)<0 && reconnects==1 && !f.subscription);
+    assert(pollFrequency(&f,60,reconnect)<0 && reconnects==1);
+    assert(pollFrequency(&f,61,reconnect)<0 && reconnects==2 && f.previous.count==1);
+    f.sample=droppedSample;
+    for (int i=1;i<=3;i++) assert(pollFrequency(&f,61+i,reconnect)<0 && !f.previous.count);
+    assert(!f.subscription && !f.channels);
+    assert(pollFrequency(&f,93,reconnect)<0 && reconnects==2);
+    assert(pollFrequency(&f,94,reconnect)<0 && reconnects==3 && f.previous.count==1);
+    stopFrequency(&f);
 }
 
 int main(void) {
@@ -173,6 +236,7 @@ int main(void) {
     assert(supportsEPP(6, (1u<<7) | (1u<<10)));
     checkLoad();
     checkSMC();
+    checkSensorSelection();
     checkSource();
     checkFrequency();
     checkDiscovery();

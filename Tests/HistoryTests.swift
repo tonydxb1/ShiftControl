@@ -41,6 +41,48 @@ import Foundation
         precondition(selected()?.value == 75)
         values["TCXC"] = 80
         precondition(selected()?.keys == ["TCXC"] && selected()?.value == 80)
+
+        // A two-core layout like MacBookPro12,1 can temporarily return only
+        // one good core. Recover the hotter core, then the package sensor.
+        var sensors = CPUTemperature.Sensors()
+        var readings: [String:UInt8] = ["TC0C":53, "TC1C":0, "TCXC":0]
+        var queries = [String:Int]()
+        var samples = [String]()
+        func poll(_ time: Double) -> (keys:[String], value:Double)? {
+            samples.removeAll()
+            return sensors.read(at: time, info: { key in
+                queries[key, default: 0] += 1
+                return readings[key] == nil ? nil : info(2, "sp78")
+            }, bytes: { key,length in
+                precondition(length == 2)
+                samples.append(key)
+                guard let value = readings[key] else { return nil }
+                var packet = [UInt8](repeating: 0, count: 80)
+                packet[48] = value
+                return packet
+            })
+        }
+        precondition(poll(0)?.keys == ["TC0C"])
+        readings["TC1C"] = 87
+        let both = poll(1)
+        precondition(both?.keys == ["TC0C","TC1C"] && both?.value == 87)
+        readings["TCXC"] = 70
+        precondition(poll(2)?.value == 70 && samples == ["TCXC"])
+        readings["TCXC"] = nil
+        readings["TC0C"] = nil
+        precondition(poll(3)?.keys == ["TC1C"])
+        precondition(queries.values.allSatisfy { $0 == 1 })
+        // A transient metadata failure should not lock out a higher-priority
+        // die sensor for the rest of the session or trigger a scan every poll.
+        readings["TC0D"] = 76
+        precondition(poll(29)?.value == 87 && queries["TC0D"] == 1)
+        precondition(poll(30)?.value == 76 && queries["TC0D"] == 2)
+        readings.removeAll()
+        precondition(poll(31) == nil)
+        readings=["TC0P":43]
+        precondition(poll(61)?.keys == ["TC0P"])
+        readings["TC0C"]=65
+        precondition(poll(62)?.keys == ["TC0C"] && !samples.contains("TC0P"))
     }
 
     static func frequency() {
@@ -56,12 +98,20 @@ import Foundation
         invalid.record("MSR_IA32_MCNT 0",-1)
         invalid.record("MSR_IA32_MCNT 0 extra",40)
         invalid.record("MSR_IA32_MCNT -1",50)
+        invalid.record("MSR_IA32_MCNT -0",50)
+        invalid.record("MSR_IA32_MCNT +0",50)
+        invalid.record("MSR_IA32_MCNT 9223372036854775808",50)
         invalid.record("not_a_counter 0",80)
         precondition(invalid.pairs == nil)
         invalid.record("MSR_IA32_MCNT 0",100)
         precondition(invalid.pairs?.count == 1)
         invalid.record("MSR_IA32_MCNT 0",101)
         precondition(invalid.pairs == nil)
+
+        let channels: [Any] = [["id":"actual"], NSNull(), "other", ["id":"nominal"]]
+        let report = ["IOReportChannels":channels] as CFDictionary
+        precondition(FrequencyDiscovery.rows(in: report).compactMap { $0["id"] as? String } == ["actual","nominal"])
+        precondition(FrequencyDiscovery.rows(in: ["IOReportChannels":1] as CFDictionary).isEmpty)
 
         var requests=[String]()
         let partial=FrequencyDiscovery.select({ group -> Int? in
@@ -141,6 +191,14 @@ import Foundation
         let (oldF,newF)=h.comparison(.frequency)!
         let (oldT,newT)=h.comparison(.temperature)!
         precondition(oldF==2 && newF==3 && oldT==70 && newT==80)
+        var fallback=h
+        fallback.add(Sample(time:31,frequency:3,temperature:45,proximity:true))
+        precondition(fallback.proximity && fallback.mean(.temperature)==45)
+        precondition(fallback.comparison(.temperature)==nil && fallback.comparison(.frequency)?.1==3)
+        fallback.add(point(32,3,nil))
+        precondition(fallback.proximity && fallback.mean(.temperature)==45)
+        fallback.add(point(33,3,77))
+        precondition(!fallback.proximity && fallback.mean(.temperature)==77 && fallback.samples.count==33)
         h.add(point(31,nil,nil))
         precondition(h.samples.last?.frequency==nil && h.samples.last?.temperature==nil)
         h.mark("Low Power on",at:31)
@@ -152,6 +210,6 @@ import Foundation
         precondition(Metric.temperature.scale(h.samples).contains(65))
         h.add(point(200,nil,61))
         precondition(h.samples.count==1 && h.mean(.frequency)==nil && h.span==10)
-        print("Passed optional IOReport loading, fallback channel discovery, CPU sensor selection, decoding, counter pairing, frequency averaging, retry, history and gap tests.")
+        print("Passed optional IOReport loading, fallback channel discovery, CPU sensor selection and recovery, decoding, counter pairing, frequency averaging, retry, history and gap tests.")
     }
 }

@@ -184,8 +184,7 @@ static ino_t inode(const char *path) {
     return s.st_ino;
 }
 
-static void upgrade(const char *legacy) {
-    size_t length=strlen(legacy);
+static void upgrade(const char *legacy,size_t length) {
     assert(!upgradeSwitch());
     assert(installSwitch(both) && sim.adds==1);
     assert(publish(SWITCH_STATUS,"status",6,0644,false));
@@ -229,8 +228,19 @@ static void upgrade(const char *legacy) {
     assert(installSwitch(adapter) && removeSwitch());
 }
 
-static void upgrade16(void) {upgrade("ShiftControl switch v1.6 test image");}
-static void upgrade17(void) {upgrade("ShiftControl switch v1.7 signed test image");}
+static void upgrade16(void) {
+    const char previous[]="ShiftControl switch v1.6 test image";
+    upgrade(previous,sizeof(previous)-1);
+}
+static void upgrade17(void) {
+    const char previous[]="ShiftControl switch v1.7 signed test image";
+    upgrade(previous,sizeof(previous)-1);
+}
+// Optional signed image taken from an earlier public package. Test it as
+// binary data only. All launchd operations are intercepted by the fixture.
+static char earlier[256*1024+1];
+static size_t earlierLength;
+static void upgradeBinary(void) {upgrade(earlier,earlierLength);}
 
 static void repair(void) {
     assert(installSwitch(both) && sim.loaded);
@@ -262,14 +272,21 @@ static void repair(void) {
     assert(removeSwitch());
 }
 
-int main(void) {
+int main(int argc,char **argv) {
     (void)matches;
     assert(geteuid()!=0 && !strcmp(SWITCH_DIR,"./switch-state") &&
         !strcmp(SWITCH_JOB,"./switch.plist") && !strcmp(SWITCH_TOOL,"./switch"));
     assert(switchFileEquals("Build/ShiftSwitch",switchImage,sizeof(switchImage),0755));
     int cwd=open(".",O_RDONLY|O_DIRECTORY);assert(cwd>=0);
-    void (*tests[])(void)={lifecycle,rollback,collisions,tampering,upgrade16,upgrade17,repair};
+    assert(argc==1 || argc==2);
+    if (argc==2) {
+        FILE *input=fopen(argv[1],"rb"); assert(input);
+        earlierLength=fread(earlier,1,sizeof(earlier),input);
+        assert(earlierLength>=8 && earlierLength<sizeof(earlier) && feof(input) && !fclose(input));
+    }
+    void (*tests[])(void)={lifecycle,rollback,collisions,tampering,upgrade16,upgrade17,repair,upgradeBinary};
     for (size_t i=0;i<sizeof tests/sizeof *tests;i++) {
+        if (tests[i]==upgradeBinary && !earlierLength) continue;
         char path[]="Build/SwitchInstallTests.XXXXXXXX";
         assert(mkdtemp(path) && !chdir(path));
         memset(&sim,0,sizeof sim);
@@ -280,6 +297,7 @@ int main(void) {
         assert(!closedir(dir) && !fchdir(cwd) && !rmdir(path));
     }
     close(cwd);
+    if (earlierLength) printf("Passed simulated upgrade of a %zu-byte released switch daemon.\n",earlierLength);
     puts("Passed offline switch install, 1.6 and 1.7 upgrades, restart repair, signed bytes, rule updates, boot isolation, collisions, rollback and removal.");
     return 0;
 }
