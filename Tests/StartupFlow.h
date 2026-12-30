@@ -23,6 +23,49 @@ static void startupFlow(void) {
     unsupportedBuild=true;
     assert(!run("program",NULL) && !device.opens);
     unsupportedBuild=false;
+    // The device node may exist before the first stable policy arrives.
+    const char *previous="70697EC8-CA64-4E6F-A965-A996A42714AA";
+    const char *current="69F77340-9D8F-4F29-9756-853A9992C908";
+    for (unsigned phase=1;phase<=2;phase++) {
+        for (int reload=0;reload<2;reload++) {
+            reset();
+            if (reload) device.reloadDuringRead=phase; else device.failRead=phase;
+            assert(run("program",NULL) && device.opens==2 && device.writes==1 && device.startupWaits==1);
+            assert(loadProfile(&s) && !strcmp(s.boot,current) && s.revision==2+reload);
+            assert(equalValues(s.levels,uniform(185)) && device.live.vars[eppIndex].number==185);
+            session=previous;
+            assert(saveProfile(uniform(185),7));
+            session=current;
+        }
+    }
+    reset(); device.busyOpens=2; device.busyVersions=3;
+    assert(run("program",NULL) && device.opens==4 && device.writes==1 && device.startupWaits==3);
+    session=previous;
+    assert(saveProfile(uniform(185),7));
+    session=current;
+    reset(); device.busyOpens=100;
+    assert(!run("program",NULL) && device.opens==30 && device.startupWaits==30 && !device.writes);
+    reset(); device.busyOpens=1; device.openError=EPERM;
+    assert(!run("program",NULL) && device.opens==1 && !device.startupWaits && !device.writes);
+    reset(); device.version=3;
+    assert(!run("program",NULL) && device.opens==1 && !device.startupWaits && !device.writes);
+    reset(); device.live.steps[1].dwell++;
+    assert(!run("program",NULL) && device.opens==1 && !device.startupWaits && !device.writes);
+    reset(); device.failRead=1; device.wakeDuringWait=true;
+    assert(!run("program",NULL) && device.opens==1 && device.startupWaits==1 && !device.writes);
+    reset(); wakeWhenReady=true;
+    assert(!run("program",NULL) && !wakeWhenReady && !device.startupWaits && !device.writes);
+    reset(); device.failRead=3; // A write has been issued. Roll back once and exit.
+    assert(!run("program",NULL) && device.opens==1 && !device.startupWaits && device.writes==2);
+    assert(!memcmp(&device.live,&stock,sizeof(stock)) && loadProfile(&s) && !strcmp(s.boot,previous));
+    reset(); device.failRead=1; device.manualDuringWait=true;
+    assert(run("program",NULL) && device.opens==1 && device.startupWaits==1 && !device.writes);
+    assert(loadProfile(&s) && !strcmp(s.boot,current) && equalValues(s.levels,uniform(99)));
+    session=previous;
+    assert(saveProfile(uniform(185),7));
+    session=current;
+    reset();
+    puts("Passed bounded boot retries, no-write failures and a newer same-boot request.");
     waits=3;
     assert(run("program",NULL) && waits==0);
     assert(device.writes==1 && device.live.vars[eppIndex].number==185);

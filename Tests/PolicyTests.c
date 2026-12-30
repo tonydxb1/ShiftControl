@@ -96,6 +96,40 @@ static void checkDiagnostics(const Vector *input,int epp,int hwp) {
     CFRelease(first);
 }
 
+// MacBookPro15,4 and 16,3 have three identical 13% REALTIME_SHORT scales.
+// Simulate the full set of GET encodings with the workload order shuffled.
+static void checkScaleEncoding(const Vector *base,const Vector *resource,Values stock) {
+    for (unsigned mask=0;mask<8;mask++) {
+        Vector live=*base;
+        unsigned count=0;
+        for (int j=0;j<16;j++) {
+            Class *c=&live.classes[j];
+            if (!c->name[0]) continue;
+            for (int k=c->lo;k<=c->hi;k++) {
+                if (c->scale[k]!=13) continue;
+                assert(!strcmp(c->name,"REALTIME_SHORT") && count<3);
+                if (mask & (1u<<count)) c->scale[k]=12;
+                count++;
+                if (!mask) {
+                    c->scale[k]=25; // Valid scale on a different board.
+                    assert(!sameTable(&live,resource));
+                    c->scale[k]=13;
+                }
+            }
+        }
+        Values actual;
+        assert(!inspect(&live,&actual) && equalValues(actual,stock));
+        assert(count==0 || count==3);
+        bool consistent=mask==0 || mask==7;
+        assert(sameTable(&live,resource)==consistent);
+        if (consistent) {
+            Vector sent=request(&live,stock);
+            assert(!memcmp(base->classes,sent.classes,sizeof(sent.classes)));
+        }
+        if (!count) break;
+    }
+}
+
 int main(int argc,char **argv){
     assert(argc>=2);
     assert(summarizeResource(NULL).problem[0]);
@@ -126,15 +160,7 @@ int main(int argc,char **argv){
         Class tmp=base.classes[1]; base.classes[1]=base.classes[2]; base.classes[2]=tmp;
         assert(!inspect(&base,&stock)); assert(equalValues(stock,factory));
         assert(sameTable(&base,&resource));
-        Vector normalized=base;
-        for (int j=0;j<16;j++) {
-            Class *c=&normalized.classes[j];
-            if (!c->name[0]) continue;
-            for (int k=c->lo;k<=c->hi;k++) if (c->scale[k]==13) c->scale[k]=12;
-        }
-        assert(sameTable(&normalized,&resource));
-        Vector roundTrip=request(&normalized,stock);
-        assert(!memcmp(base.classes,roundTrip.classes,sizeof(base.classes)));
+        checkScaleEncoding(&base,&resource,stock);
         for (int k=0;k<=255;k++) {
             char number[4]; snprintf(number,sizeof(number),"%d",k);
             assert(parseNumber(number,&n) && n==k);

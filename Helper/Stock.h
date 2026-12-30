@@ -34,6 +34,7 @@ static inline bool sameTable(const Vector *live,const Vector *apple) {
             if (a->idle[k].next!=b->idle[k].next || a->idle[k].scale!=b->idle[k].scale) return false;
         }
     }
+    uint16_t scale13=0;
     for (int i=0;i<16;i++) {
         const Class *a=&apple->classes[i];
         if (!a->name[0]) continue;
@@ -41,8 +42,15 @@ static inline bool sameTable(const Vector *live,const Vector *apple) {
         for (int j=0;j<16;j++)
             if (!strncmp(a->name,live->classes[j].name,16)) { b=&live->classes[j]; break; }
         if (!b || a->lo!=b->lo || a->hi!=b->hi) return false;
-        for (int j=a->lo;j<=a->hi;j++)
+        for (int j=a->lo;j<=a->hi;j++) {
             if (a->scale[j]!=b->scale[j] && !(a->scale[j]==13 && b->scale[j]==12)) return false;
+            // GET may truncate 13% to 12%, but request() submits every
+            // such entry as 13%. A mixed table cannot round-trip reliably.
+            if (a->scale[j]==13) {
+                if (scale13 && scale13!=b->scale[j]) return false;
+                scale13=b->scale[j];
+            }
+        }
     }
     return true;
 }

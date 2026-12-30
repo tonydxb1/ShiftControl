@@ -8,7 +8,7 @@
 
 [Public beta • build 14](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
 
-The development builds are **1.9 (15)** and **Legacy 6**. Classic remains at build 5. The links below point to the public beta. Include your actual build number when sharing results.
+The development builds are **1.9 (16)** and **Legacy 6**. Classic remains at build 5. The links below point to the public beta. Include your actual build number when sharing results.
 
 Select the build you tried in the report form and include its number in the title. Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
 
@@ -58,7 +58,7 @@ The table uses resources from Ventura 13.7.8 build 22H730. On 2016 MacBook Pros,
 | MacBookPro16,3 | 2 | 7 | 144 | Pending, check scale conversion |
 | MacBookPro16,4 | 3 | 7 | 128 | Pending |
 
-Apple's Ventura resources for MacBookPro13,1 and 14,1 specify an EPP override of 120. If macOS activates it, the app leaves EPP under system control. The 15,4 and 16,3 resources use a 13% workload scale. The simulation also tests a truncated 12% readback on those boards. Physical verification is still needed.
+Apple's Ventura resources for MacBookPro13,1 and 14,1 specify an EPP override of 120. If macOS activates it, the app leaves EPP under system control. The 15,4 and 16,3 resources use a 13% workload scale in three places. Build 16 accepts either three 13% readings or three matching truncated 12% readings for those positions. A mixture cannot be reliably reproduced and blocks writes. Physical verification is still needed.
 
 The 41 frequency vectors also matched the corresponding files in this [July 2022 OpenCore Legacy Patcher archive](https://github.com/dortania/OpenCore-Legacy-Patcher/commit/c96dac7cd4c3c166dd32716965856590d1172d4e) byte for byte. The archive does not identify the original macOS build. Matching files cannot confirm how Big Sur or Monterey handles the live policy.
 
@@ -79,6 +79,8 @@ Only run an administrator command for code you trust. No administrator command i
 
 ## Evidence for this beta
 
+- **Development build 16 on the physical MacBookPro16,1.** The extracted read-only report found three valid Apple vectors and returned active speed across 16 threads and a TCXC temperature. The preview passed its menu, wake and override tests. The unprivileged AppleScript tests passed with a fake helper. No build 16 CPU write, physical restart or helper installation was attempted.
+- **Development build 16.** In the simulated MacBookPro13,1 startup test, one failed read or a table reload during the first two reads left the earlier helper at the factory value of 128. Build 16 opened the device again and restored 185 with one write. Separate tests check that a newer same-boot setting wins, that a wake stops the retry and that a failed write cannot restart the boot attempt. Tests on the four MacBookPro15,4 and 16,3 fixtures accepted all eight consistent workload scale combinations and rejected all 24 mixed combinations before writing. These tests use a simulated CPU.
 - **Development build 15** on MacBookPro16,1 with an i9-9880H and Ventura 13.7.8 (22H730). The extracted app's read-only report found three valid Apple profiles, 16 reporting threads, active GHz and TCXC temperature. The preview tested manual exceptions, stale confirmations and wake handling. The AppleScript transport test used a fake helper without elevation. All EPP writes, wake events, charger changes, service installations and upgrades were simulated.
 - **Build 15 timing tests.** On the simulated MacBookPro13,1 profile, the build 14 helper confirmed 185 even when a macOS override appeared during its final pre-write read. Under the same conditions build 15 skipped the write. When the override appeared after the write, the helper withheld confirmation and avoided replaying an old profile during rollback. Across 41 Apple profiles, tests also covered wake during a transaction, takeover during startup registration, charger changes during verification and recovery when macOS returns control. The upgrade tests used the released Auto Switch binaries from builds 12 and 14.
 - **Earlier build 12** on the physical MacBookPro16,1. The earlier helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report returned active frequency across 16 threads and CPU temperature. A second build with the optional frequency library deliberately unavailable still showed CPU load, temperature and EPP eligibility. No beta job was installed.

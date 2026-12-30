@@ -42,6 +42,27 @@ static bool policyCurrent(int revision) {
            revision==integer("machdep.xcpm.vectors_loaded_count") &&
            integer("machdep.xcpm.epp_override")==0 && wakeStamp()==requestWake;
 }
+// Only the boot job may retry a transient failure, and only before SET.
+// The same device can appear in /dev before its first table is ready.
+enum { retryBootInspection = 2 };
+static int inspectionError(const char *operation) {
+#ifdef SHIFT_BOOT_ONLY
+    switch (errno) {
+        case EAGAIN: case EBUSY: case ENXIO: case ENOENT:
+        case ENODEV: case EIO: case EINTR: return retryBootInspection;
+    }
+#endif
+    return systemError(operation);
+}
+static int changedDuringInspection(int revision) {
+#ifdef SHIFT_BOOT_ONLY
+    int current=integer("machdep.xcpm.vectors_loaded_count");
+    if (current!=revision && policyCurrent(current)) return retryBootInspection;
+#else
+    (void)revision;
+#endif
+    return fail("The profile changed during inspection. Retry.");
+}
 enum { policyChanged = -2 }; // No SET attempted. Distinct from ioctl failure.
 static int setVector(int fd,const Vector *original,Values wanted,int revision) {
     Vector data=request(original,wanted);
@@ -96,16 +117,16 @@ static int switchRevision;
 static bool switchUnsafe;
 #endif
 static int transaction(int fd, const Vector *initial, Values start, Values desired, bool check, int *revision) {
-    if (!reapplyRequested && equalValues(start,desired)) {
-        if (!verifiedPolicy(fd,initial,start,*revision))
-            return fail("The profile changed during inspection. Retry.");
-        return 0;
-    }
+    bool needsWrite=reapplyRequested || !equalValues(start,desired);
+    if (needsWrite && compatible()) return fail("The CPU power mode changed during inspection. Retry.");
+    Vector latest;
+    if (getVector(fd,&latest)) return inspectionError("Rechecking the CPU power profile");
+    if (!matches(initial,&latest,start) || !policyCurrent(*revision))
+        return changedDuringInspection(*revision);
+    if (!needsWrite) return 0;
     // A close or cancellation during the short commit/check window must not skip rollback.
     sigset_t blocked; sigfillset(&blocked);
     if (sigprocmask(SIG_BLOCK,&blocked,NULL)) return systemError("Signal guard");
-    if (compatible() || !verifiedPolicy(fd,initial,start,*revision))
-        return fail("The profile changed during inspection. Retry.");
 #ifdef SHIFT_SWITCH_ONLY
     if (!matchingSupply()) return fail("Power source changed before applying the preset.");
 #endif
@@ -152,12 +173,12 @@ static int readSnapshot(int fd,Vector *initial,int *revision,Values *start,Value
     struct stat s;
     if (fstat(fd,&s) || !S_ISCHR(s.st_mode) || s.st_uid!=0) return fail("Unexpected CPU power device.");
     uint32_t version=0;
-    if (ioctl(fd,XCPM_VERSION,&version)) return systemError("Checking the XCPM interface");
+    if (ioctl(fd,XCPM_VERSION,&version)) return inspectionError("Checking the XCPM interface");
     if (version!=2) return fail("Unknown CPU profile version.");
     *revision=integer("machdep.xcpm.vectors_loaded_count");
-    if (getVector(fd,initial)) return systemError("Reading the CPU power profile");
+    if (getVector(fd,initial)) return inspectionError("Reading the CPU power profile");
     if (*revision<=0 || *revision!=integer("machdep.xcpm.vectors_loaded_count"))
-        return fail("macOS changed its policy during inspection. Read EPP again.");
+        return changedDuringInspection(*revision);
     const char *problem=inspect(initial,start);
     if (problem) return fail(problem);
     if (!appleDefaults(currentModel(),initial,defaults))
@@ -196,8 +217,9 @@ static int operate(int fd,bool readOnly,bool check,Values target,bool installing
     Vector initial;
     int revision=0;
     Values start={0},defaults={0};
-    if (readSnapshot(fd,&initial,&revision,&start,&defaults)) return 1;
-    if (compatible() || !policyCurrent(revision)) return fail("macOS changed its CPU power mode during inspection. Try again.");
+    int snapshot=readSnapshot(fd,&initial,&revision,&start,&defaults);
+    if (snapshot) return snapshot;
+    if (compatible() || !policyCurrent(revision)) return changedDuringInspection(revision);
 #ifdef SHIFT_SWITCH
     if (preflightOnly) return 0;
 #endif
@@ -252,9 +274,11 @@ static int operate(int fd,bool readOnly,bool check,Values target,bool installing
 }
 
 static int runPolicy(bool readOnly,bool check,Values target,bool installing) {
+#ifndef SHIFT_BOOT_ONLY
     requestWake=wakeStamp();
+#endif
     int fd=open("/dev/xcpm",(readOnly?O_RDONLY:O_RDWR)|O_NOFOLLOW|O_CLOEXEC);
-    if (fd<0) return systemError("Opening the CPU power service");
+    if (fd<0) return inspectionError("Opening the CPU power service");
     int result=operate(fd,readOnly,check,target,installing);
     close(fd);
     return result;
@@ -276,7 +300,12 @@ int main(int argc,char **argv) {
     if (argc!=1 || geteuid()!=0) return fail("Only the installed startup job can restore a profile.");
     // Early boot has no guaranteed driver ordering. Wait for the CPU service,
     // without holding the profile lock while devices initialize.
+    // Keep the original wake timestamp across device and lock acquisition.
+    // Treating a later wake as the start of a new request could replay a
+    // previous boot's settings after the user has resumed work.
+    requestWake=wakeStamp();
     for (int attempt=0;attempt<30;attempt++) {
+        if (wakeStamp()!=requestWake) return fail("The Mac woke during startup. Skipped boot restore.");
         if (!startupFilesPresent()) return fail("Startup configuration is missing or unsafe.");
         if (compatible() || access("/dev/xcpm",R_OK|W_OK)!=0) {sleep(2);continue;}
         int lock=lockProfile();
@@ -288,6 +317,9 @@ int main(int argc,char **argv) {
         if (!strcmp(saved.boot,id)) {close(lock);return 0;}
         int result=runPolicy(false,false,saved.levels,false);
         close(lock);
+        // A manual or automatic change can win while we wait. Reopen the
+        // device and reread the saved boot ID under a fresh lock next time.
+        if (result==retryBootInspection) {sleep(2);continue;}
         return result;
     }
     return fail("CPU power management unavailable. Skipped this boot.");

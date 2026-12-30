@@ -37,9 +37,11 @@ static const char *session;
 static bool unsupportedBuild;
 #ifdef SHIFT_BOOT_ONLY
 static int waits;
+static bool wakeWhenReady;
 static int fakeReady(const char *path,int mode) {
     assert(!strcmp(path,"/dev/xcpm") && mode==(R_OK|W_OK));
     if (waits>0) { waits--;return -1; }
+    if (wakeWhenReady) { wake++; wakeWhenReady=false; }
     return 0;
 }
 #endif
@@ -50,6 +52,9 @@ static struct {
     unsigned opens, reads, writes, delays, reloads;
     int access;
     unsigned failRead, failWrites, reloadDuringRead, changeOverrideAt, wakeAtRead;
+    unsigned busyOpens, busyVersions, startupWaits;
+    int openError;
+    bool manualDuringWait, wakeDuringWait;
     bool overrideAtRegistration;
     bool frozenRevision,tableDrift,policyReload,override;
     bool ignoreWrite, partialWrite, drift, failSignalGuard, unprivileged;
@@ -105,6 +110,7 @@ static int fakeOpen(const char *path, int flags) {
     assert((flags & O_CLOEXEC) && (flags & O_NOFOLLOW));
     device.opens++;
     device.access = flags & O_ACCMODE;
+    if (device.opens<=device.busyOpens) { errno=device.openError ? device.openError : EBUSY; return -1; }
     return fakeFD;
 }
 
@@ -119,6 +125,7 @@ static int fakeClose(int fd) { if (fd==fakeFD) return 0; return close(fd); }
 static int fakeIoctl(int fd, unsigned long command, void *data) {
     assert(fd == fakeFD && data);
     if (command == 0xc0045800u) {
+        if (device.opens<=device.busyVersions) { errno=ENXIO; return -1; }
         *(uint32_t *)data = device.version;
         return 0;
     }
@@ -208,7 +215,17 @@ static bool launchJobControl(bool add) {
 }
 #else
 #define access fakeReady
-#define sleep(n) ((void)(n))
+static void startupWait(unsigned seconds) {
+    assert((seconds==1 || seconds==2) && !device.writes);
+    device.startupWaits++;
+    // An installer, manual Apply or Auto Switch can take this lock.
+    int fd=lockProfile();
+    assert(fd>=0);
+    if (device.manualDuringWait) assert(saveProfile(uniform(99),1));
+    if (device.wakeDuringWait) wake++;
+    close(fd);
+}
+#define sleep(n) startupWait(n)
 #endif
 #undef sysctlbyname
 #endif
@@ -331,6 +348,22 @@ int main(int argc, char **argv) {
         assert(run("apply","185") && run("reapply","185") && run("restore",NULL));
         assert(device.writes==3 && !memcmp(&normalized,&device.live,sizeof(normalized)));
         assert(run("check",NULL) && !memcmp(&normalized,&device.live,sizeof(normalized)));
+        // A 12% readback may represent a truncated 13% in all three
+        // matching cells. Do not silently normalize a mixed live table.
+        for (unsigned mask=1;mask<7;mask++) {
+            reset();
+            unsigned cell=0;
+            for (int i=0;i<16;i++) {
+                Class *c=&device.live.classes[i];
+                if (!c->name[0]) continue;
+                for (int k=c->lo;k<=c->hi;k++) {
+                    if (c->scale[k]==13 && (mask & (1u<<cell++))) c->scale[k]=12;
+                }
+            }
+            assert(cell==3);
+            assert(!run("apply","185") && !device.writes && !device.out[0]);
+            assert(!run("check",NULL) && !device.writes && !device.out[0]);
+        }
         puts("Passed normalized 12% readback, 13% submission and restore.");
     }
     // A readback of 12 is only valid for a corresponding 13 in this board's

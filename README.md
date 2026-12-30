@@ -26,7 +26,7 @@
 
 On eligible Macs where macOS overrides EPP, build 14 adds **Inspect workload table**. It shows the system override and the eight underlying values separately. Viewing the table requires administrator approval. All EPP changes stay paused while the override is active.
 
-**Building from this source produces build 15.** The GitHub beta downloads above remain at build 14. Build 15 checks for sleep or a macOS override during an EPP change and discards stale confirmations. It also preserves manual exceptions after wake without prompting for an unnecessary Auto Switch repair. See the [testing notes](docs/compatibility.md#evidence-for-this-beta).
+**Building from this source produces build 16.** The GitHub beta downloads above remain at build 14. Build 16 retries early startup reads if the CPU service is still loading. It also rejects inconsistent workload scales on MacBookPro15,4 and 16,3, discards stale confirmations after sleep and respects manual overrides. See the [testing notes](docs/compatibility.md#evidence-for-this-beta).
 
 **Legacy build 6** is available from this source. It picks up recovering CPU temperature sensors on the next sample and shows a separate CPU speed limit when macOS reports one. The public Legacy and Classic downloads are still build 5. Both are read-only monitors. Physical testing on a Core Duo is still needed.
 
