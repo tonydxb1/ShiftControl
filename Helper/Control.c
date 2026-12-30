@@ -1,0 +1,347 @@
+#include "Policy.h"
+#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+#include <signal.h>
+#include <sys/ioctl.h>
+#include <sys/sysctl.h>
+#include <sys/stat.h>
+#include <cpuid.h>
+
+// GET and SET are IOC_VOID calls which take the vector's address directly.
+#define XCPM_VERSION _IOWR('X',0,uint32_t)
+#define XCPM_GET _IO('X',6)
+#define XCPM_SET _IO('X',7)
+_Static_assert(XCPM_VERSION==0xc0045800u && XCPM_GET==0x20005806u && XCPM_SET==0x20005807u, "Invalid command numbers");
+
+static int integer(const char *key) {
+    int x=-1; size_t len=sizeof(x);
+    return sysctlbyname(key,&x,&len,NULL,0)==0 && len==sizeof(x) ? x : -1;
+}
+static bool isString(const char *key,const char *expected) {
+    char value[96]={0}; size_t len=sizeof(value);
+    return !sysctlbyname(key,value,&len,NULL,0) && !strncmp(value,expected,sizeof(value));
+}
+static const char *compatible(void) {
+    if (!isString("kern.osversion","22H730") || !isString("hw.model","MacBookPro16,1") ||
+        !isString("machdep.cpu.brand_string","Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz") ||
+        integer("machdep.cpu.signature")!=0x906ed)
+        return "This build supports only the i9-9880H MacBookPro16,1 on Ventura 22H730.";
+    unsigned a,b,c,d;
+    if (!__get_cpuid(1,&a,&b,&c,&d) || (c & (1u<<31)) || !__get_cpuid(6,&a,&b,&c,&d) ||
+        !(a&(1u<<7)) || !(a&(1u<<10))) return "Hardware Speed Shift EPP is unavailable.";
+    if (integer("machdep.xcpm.mode")!=1 || integer("machdep.xcpm.pcps_mode")!=0 ||
+        integer("machdep.xcpm.epp_override")!=0 || integer("machdep.xcpm.vectors_loaded_count")<1)
+        return "A different CPU policy is active. No change was made.";
+    return NULL;
+}
+static int fail(const char *reason) { fprintf(stderr,"ShiftControl: %s\n",reason); return 1; }
+static int systemError(const char *operation) {
+    int e=errno; fprintf(stderr,"ShiftControl: %s failed (%s).\n",operation,strerror(e)); return 1;
+}
+static int getVector(int fd,Vector *v) {
+    memset(v,0,sizeof(*v)); v->version=2;
+    return ioctl(fd,XCPM_GET,v);
+}
+static int setVector(int fd,const Vector *original,Values wanted) {
+    Vector data=request(original,wanted);
+    return ioctl(fd,XCPM_SET,&data);
+}
+static bool verify(int fd,const Vector *original,Values wanted) {
+    Vector live;
+    return !getVector(fd,&live) && matches(original,&live,wanted);
+}
+static bool rollback(int fd,const Vector *original,Values start) {
+    if (verify(fd,original,start)) return true;
+    for (int attempt=0;attempt<2;attempt++) {
+        if (!setVector(fd,original,start) && verify(fd,original,start)) return true;
+    }
+    return false;
+}
+// Single-threaded CLI. Only the explicit reapply operation may force a write.
+static bool reapplyRequested;
+#ifdef SHIFT_SWITCH
+static Values verifiedLevels;
+static int verifiedRevision;
+#endif
+static void report(Values v,int probe,int revision) {
+#ifdef SHIFT_SWITCH
+    verifiedLevels=v;
+    verifiedRevision=revision;
+#endif
+    printf("EPP %u",v.base);
+    for (int i=0;i<Count;i++) printf(" %u",v.qos[i]);
+    printf(" %d",revision);
+    if (probe>=0) printf(" TESTED %d RESTORED %u",probe,v.base);
+    puts("");
+}
+#ifdef SHIFT_SWITCH_ONLY
+static bool matchingSupply(void);
+static int switchRevision;
+static bool switchUnsafe;
+#endif
+static int transaction(int fd, const Vector *initial, Values start, Values desired, bool check, int *revision) {
+    if (!reapplyRequested && equalValues(start,desired)) return 0;
+    // A close or cancellation during the short commit/check window must not skip rollback.
+    sigset_t blocked; sigfillset(&blocked);
+    if (sigprocmask(SIG_BLOCK,&blocked,NULL)) return systemError("Signal guard");
+    if (compatible() || !verify(fd,initial,start) || *revision!=integer("machdep.xcpm.vectors_loaded_count"))
+        return fail("The profile changed during inspection. Retry.");
+#ifdef SHIFT_SWITCH_ONLY
+    if (!matchingSupply()) return fail("Power source changed before applying the preset.");
+#endif
+    int ok=setVector(fd,initial,desired)==0;
+    int committed=integer("machdep.xcpm.vectors_loaded_count");
+    if (ok) {
+        // A same-value readback alone cannot establish that Reapply took effect.
+        ok=committed>0 && (!reapplyRequested || committed>*revision) && verify(fd,initial,desired);
+        if (ok) { usleep(150000); ok=verify(fd,initial,desired); }
+#ifdef SHIFT_SWITCH_ONLY
+        if (ok && !matchingSupply()) ok=false;
+#endif
+    }
+    if (check || !ok) {
+        if (!rollback(fd,initial,start) || !verify(fd,initial,start)) {
+#ifdef SHIFT_SWITCH_ONLY
+            switchUnsafe=true;
+#endif
+            return fail("Could not verify restoration. Turn off Restore EPP at boot if enabled. Restart your Mac to reload Apple’s CPU profile.");
+        }
+        if (!ok) return fail("Ventura did not confirm the requested policy. The original profile was verified.");
+        *revision=integer("machdep.xcpm.vectors_loaded_count");
+    } else {
+        if (committed!=integer("machdep.xcpm.vectors_loaded_count"))
+            return fail("macOS changed its policy during verification. Read EPP again.");
+        *revision=committed;
+    }
+    return 0;
+}
+
+#ifdef SHIFT_STARTUP
+#include "StartupStore.h"
+#if !defined(SHIFT_BOOT_ONLY) && !defined(SHIFT_SWITCH_ONLY)
+#include "StartupInstall.h"
+#endif
+#endif
+#ifdef SHIFT_SWITCH
+#include "SwitchStore.h"
+#include "SwitchInstall.h"
+#endif
+
+// The boot target cannot dispatch power, installation or interactive commands.
+static int operate(int fd,bool readOnly,bool check,Values target,bool installing) {
+    struct stat s;
+    if (fstat(fd,&s) || !S_ISCHR(s.st_mode) || s.st_uid!=0) return fail("Unexpected CPU power device.");
+    uint32_t version=0;
+    if (ioctl(fd,XCPM_VERSION,&version)) return systemError("Checking the XCPM interface");
+    if (version!=2) return fail("Unknown CPU profile version.");
+    Vector initial;
+    int revision=integer("machdep.xcpm.vectors_loaded_count");
+    if (getVector(fd,&initial)) return systemError("Reading the CPU power profile");
+    if (revision<=0 || revision!=integer("machdep.xcpm.vectors_loaded_count"))
+        return fail("macOS changed its policy during inspection. Read EPP again.");
+    Values start={0};
+    const char *problem=inspect(&initial,&start);
+    if (problem) return fail(problem);
+    Values desired=target;
+#if defined(SHIFT_STARTUP) && !defined(SHIFT_BOOT_ONLY) && !defined(SHIFT_SWITCH_ONLY)
+    if (installing) {
+        if (!verify(fd,&initial,start) || revision!=integer("machdep.xcpm.vectors_loaded_count") ||
+            !activateStartup(start,revision))
+            return fail("Could not register the startup helper. Check for an existing installation or disabled background item.");
+        report(start,-1,revision);
+        return 0;
+    }
+#else
+    (void)installing;
+#endif
+    if (readOnly) { report(start,-1,revision); return 0; }
+    if (check) {
+        desired=start;
+        desired.base=start.base==255 ? 254 : start.base+1;
+    }
+    int result=transaction(fd,&initial,start,desired,check,&revision);
+#ifdef SHIFT_SWITCH_ONLY
+    if (!result) {
+        if (revision<=0 || !verify(fd,&initial,desired) || revision!=integer("machdep.xcpm.vectors_loaded_count"))
+            return fail("Automatic EPP verification failed.");
+        if (startupFilesPresent()) {
+            SavedEPP saved;
+            char session[37];
+            if (!loadProfile(&saved) || !bootID(session))
+                return fail("Could not verify the saved boot profile.");
+            if ((saved.revision!=revision || strcmp(session,saved.boot) || !equalValues(saved.levels,desired)) &&
+                !saveProfile(desired,revision))
+                return fail("Automatic EPP could not be saved for restart.");
+        }
+        switchRevision=revision;
+    }
+#else
+#ifdef SHIFT_STARTUP
+    if (result==0 && !check && startupFilesPresent()) {
+        if (!verify(fd,&initial,desired) || revision!=integer("machdep.xcpm.vectors_loaded_count") ||
+            !saveProfile(desired,revision)) {
+            return fail("The active EPP may have changed, but the next startup profile could not be verified. Read EPP and check the restore switch.");
+        }
+    }
+#endif
+#endif
+    if (!result) report(check?start:desired,check?desired.base:-1,revision);
+    return result;
+}
+
+static int runPolicy(bool readOnly,bool check,Values target,bool installing) {
+    int fd=open("/dev/xcpm",(readOnly?O_RDONLY:O_RDWR)|O_NOFOLLOW|O_CLOEXEC);
+    if (fd<0) return systemError("Opening the CPU power service");
+    int result=operate(fd,readOnly,check,target,installing);
+    close(fd);
+    return result;
+}
+
+#ifdef SHIFT_SWITCH_ONLY
+#include "SwitchRuntime.h"
+#elif defined(SHIFT_BOOT_ONLY)
+int main(int argc,char **argv) {
+    (void)argv;
+    if (argc!=1 || geteuid()!=0) return fail("Only the installed startup job can restore a profile.");
+    // Early boot has no guaranteed driver ordering. Wait for the CPU service,
+    // without holding the profile lock while devices initialize.
+    for (int attempt=0;attempt<30;attempt++) {
+        if (!startupFilesPresent()) return fail("Startup configuration is missing or unsafe.");
+        if (compatible() || access("/dev/xcpm",R_OK|W_OK)!=0) {sleep(2);continue;}
+        int lock=lockProfile();
+        if (lock<0) {sleep(1);continue;}
+        SavedEPP saved;
+        char id[37];
+        if (!loadProfile(&saved) || !bootID(id)) {close(lock);return fail("Invalid or missing EPP profile.");}
+        // The installer or a manual Apply has already verified the profile on this boot.
+        if (!strcmp(saved.boot,id)) {close(lock);return 0;}
+        int result=runPolicy(false,false,saved.levels,false);
+        close(lock);
+        return result;
+    }
+    return fail("CPU power management unavailable. Skipped this boot.");
+}
+#else
+int runPower(const char *sourceArg,const char *op);
+int main(int argc,char **argv) {
+    bool installing=false;
+#ifdef SHIFT_SWITCH
+    if (argc==2 && !strcmp(argv[1],"switch-upgrade")) {
+        if (geteuid()!=0) return fail("Administrator approval is required.");
+        const char *reason=compatible();
+        if (reason) return fail(reason);
+        if (!upgradeSwitch()) return fail("Could not update Auto Switch. Check the installed files and launch job.");
+        // The daemon performs the only automatic write. Independently read the
+        // live vector once its status matches this boot, assignment and revision.
+        for (int attempt=0;attempt<60;attempt++) {
+            usleep(250000);
+            int guard=lockSwitch();
+            if (guard<0) continue;
+            SwitchRules rules;
+            int source=activeSupply();
+            if (source!=NO_SOURCE && readRules(&rules)) {
+                SwitchTarget target=assignedTarget(rules,source);
+                int revision=integer("machdep.xcpm.vectors_loaded_count");
+                // Every newly started daemon atomically publishes its own status.
+                // The old record may have identical contents on this same boot.
+                struct stat fresh;
+                bool manual=target.kind && revision>0 && statusMatches(true,source,target,revision);
+                if (revision>0 && trusted(SWITCH_STATUS,false) && !lstat(SWITCH_STATUS,&fresh) &&
+                    fresh.st_ino!=priorSwitchStatus &&
+                    (manual || statusMatches(false,source,target,target.kind?revision:0))) {
+                    int result=runPolicy(true,false,uniform(0),false);
+                    bool stable=!result && source==activeSupply() && revision==verifiedRevision &&
+                        revision==integer("machdep.xcpm.vectors_loaded_count");
+                    bool matchesTarget=!target.kind || manual || equalValues(verifiedLevels,uniform(target.value));
+                    close(guard);
+                    if (stable && matchesTarget) {
+                        puts(manual ? "SWITCH UPDATED MANUAL" : "SWITCH UPDATED");
+                        return 0;
+                    }
+                    continue;
+                }
+            }
+            close(guard);
+        }
+        return fail("Auto Switch updated but the current policy is unverified.");
+    }
+    if (argc==2 && !strcmp(argv[1],"switch-off")) {
+        if (geteuid()!=0) return fail("Administrator approval is required.");
+        if (!removeSwitch()) return fail("Could not remove automatic switching. Check the installed files and try again.");
+        puts("SWITCH OFF");
+        return 0;
+    }
+    if (argc==6 && !strcmp(argv[1],"switch-on")) {
+        if (geteuid()!=0) return fail("Administrator approval is required.");
+        const char *reason=compatible();
+        if (reason) return fail(reason);
+        SwitchRules rules;
+        if (!parseTargets(argv[2],argv[3],argv[4],argv[5],&rules)) return fail("Invalid battery or charger preset.");
+        if (!installSwitch(rules)) return fail("Could not enable automatic switching. Check the background item and try again.");
+        printf("SWITCH %u %u %u %u\n",rules.battery.kind,rules.battery.value,rules.adapter.kind,rules.adapter.value);
+        return 0;
+    }
+#endif
+#ifdef SHIFT_STARTUP
+    if (argc==2 && !strcmp(argv[1],"startup-off")) {
+        if (geteuid()!=0) return fail("Administrator approval is required.");
+        if (!removeStartup()) return fail("Could not remove the startup helper. Check that the job is idle and the files belong to ShiftControl.");
+        puts("STARTUP OFF");
+        return 0;
+    }
+    installing=argc==2 && !strcmp(argv[1],"startup-on");
+#endif
+    if (argc==4 && !strcmp(argv[1],"power")) {
+        if (geteuid()!=0) return fail("Administrator approval is required.");
+        if (!isString("kern.osversion","22H730") || !isString("hw.model","MacBookPro16,1") ||
+            integer("machdep.cpu.signature")!=0x906ed) return fail("Unsupported hardware or macOS build.");
+        if (signal(SIGHUP,SIG_IGN)==SIG_ERR || signal(SIGINT,SIG_IGN)==SIG_ERR || signal(SIGTERM,SIG_IGN)==SIG_ERR)
+            return systemError("Power command guard");
+        return runPower(argv[2],argv[3]);
+    }
+    bool readOnly=argc==2 && !strcmp(argv[1],"read");
+    bool restore=argc==2 && !strcmp(argv[1],"restore");
+    bool check=argc==2 && !strcmp(argv[1],"check");
+    uint8_t n=0;
+    reapplyRequested=argc==3 && !strcmp(argv[1],"reapply");
+    bool apply=argc==3 && (!strcmp(argv[1],"apply") || reapplyRequested) && parseNumber(argv[2],&n);
+    if (!installing && !readOnly && !restore && !check && !apply) return fail("Use read, restore, check, apply or reapply with an integer from 0 to 255.");
+    const char *problem=compatible();
+    if (problem) return fail(problem);
+    if (geteuid()!=0) return fail("Administrator approval is required.");
+
+    int lock=-1;
+#ifdef SHIFT_SWITCH
+    // Take locks in the same order as the watcher, including when boot restore is off.
+    int powerLock=-1;
+    if ((!readOnly || installing) && !missing(SWITCH_DIR) && (powerLock=lockSwitch())<0)
+        return fail("Automatic switching is busy. Wait a moment and try again.");
+#endif
+#ifdef SHIFT_STARTUP
+    if (!installing && !readOnly && !check && !missing(STATE_DIR)) {
+        if (!startupFilesPresent() || (lock=lockProfile())<0)
+            return fail("The startup profile is busy or incomplete. Check Restore at boot and try again.");
+    }
+#endif
+#ifdef SHIFT_SWITCH
+    bool manual=powerLock>=0 && (apply || restore);
+    int manualSource=manual ? activeSupply() : NO_SOURCE;
+    if (manual && !manualSource) return fail("Power source unavailable. Try again once the Mac has finished waking.");
+#endif
+    Values desired=restore?factory:uniform(n);
+    int outcome=runPolicy(readOnly || installing,check,desired,installing);
+#ifdef SHIFT_SWITCH
+    if (!outcome && manualSource && manualSource==activeSupply() &&
+        (verifiedRevision!=integer("machdep.xcpm.vectors_loaded_count") ||
+         !recordManual(manualSource,desired,verifiedRevision)))
+        outcome=fail("EPP was applied but the manual override could not be recorded. Read EPP again.");
+#endif
+    if (lock>=0) close(lock);
+#ifdef SHIFT_SWITCH
+    if (powerLock>=0) close(powerLock);
+#endif
+    return outcome;
+}
+#endif

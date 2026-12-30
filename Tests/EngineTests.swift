@@ -1,0 +1,62 @@
+import Foundation
+@main struct Tests {
+    static func main() throws {
+        for n in 0...255 {
+            precondition(parseEPP(String(n))==n)
+            let fields=Array(repeating:String(n),count:8).joined(separator:" ")
+            let r=try Reading.decode("EPP \(fields) 10\n",for:.apply(n))
+            precondition(r.isUniform && !r.isStock && r.value==n)
+            precondition(Action.reapply(n).arguments==["reapply",String(n)])
+            precondition((try? Reading.decode("EPP \(fields) 10",for:.reapply(n)))==r)
+            precondition((try? Reading.decode("EPP \(fields) 10",for:.reapply((n+1)%256)))==nil)
+            precondition((try? Reading.decode("EPP \(fields) 10",for:.apply((n+1)%256)))==nil)
+        }
+        let stock="EPP 128 128 0 128 128 128 128 128 3"
+        let r=try Reading.decode(stock,for:.restore)
+        precondition(r.isStock && r.value==128 && !r.isUniform)
+        precondition((try? Reading.decode(stock, for:.apply(128)))==nil)
+        for bad in ["","256","-1","\n","+5"," 2","１２３","1.5","255;","999999","١٢٣"] {
+            precondition(parseEPP(bad)==nil)
+        }
+        for bad in ["", "EPP 128",stock+" TESTED 129 RESTORED 128",stock+" 128","EPP 256 128 0 0 0 0 0 0 1"] {
+            precondition((try? Reading.decode(bad,for:.read))==nil)
+        }
+        print("Passed Swift input and readback checks for all 256 values and malformed results.")
+        let uuid="0C12BB29-1560-49F2-94C3-CA266037963F"
+        let payload="SC1 \(uuid) \(stock)\n"
+        let parsed=StartupRecord.parse(payload)!
+        precondition(parsed.reading.isStock && parsed.confirmed(uuid,3))
+        precondition(!parsed.confirmed(uuid,4) && !parsed.confirmed(nil,3))
+        precondition(!parsed.confirmed(UUID().uuidString,3))
+        for bad in ["","SC1 other \(stock)\n",payload+"0","SC1 \(uuid) EPP 256 0 0 0 0 0 0 0 1\n"] {
+            precondition(StartupRecord.parse(bad)==nil)
+        }
+        print("Passed startup status, boot UUID, revision and record validation.")
+        #if TEST_TRANSPORT
+        // Linked with an unprivileged script and a fake executable. No device I/O.
+        guard SystemInfo.supported else { fatalError("Run transport test on the target Mac.") }
+        try Admin.setSwitching(PowerAssignments(battery:.efficiency,adapter:.performance).rules(using:.defaults))
+        try Admin.setSwitching(PowerAssignments(adapter:.balanced).rules(using:.defaults))
+        try Admin.setSwitching(nil)
+        let repaired=try Admin.repairSwitch()
+        precondition(repaired.isUniform && repaired.value==185 && repaired.revision==7)
+        let startup=try Admin.setStartup(true)
+        precondition(startup?.value==185)
+        let removed=try Admin.setStartup(false)
+        precondition(removed==nil)
+        let read = try Admin.execute(.read)
+        let apply = try Admin.execute(.apply(37))
+        let repeated = try Admin.execute(.reapply(37))
+        precondition(repeated.isUniform && repeated.value==37 && repeated.revision>apply.revision)
+        let restore = try Admin.execute(.restore)
+        precondition(read.isStock && apply.value==37 && apply.isUniform && restore.isStock)
+        try Admin.setPower(false,for:.battery)
+        try Admin.setPower(true,for:.adapter)
+        do {
+            try Admin.setPower(true,for:.battery)
+            preconditionFailure("Accepted an unverified power setting")
+        } catch ControlError.failed { }
+        print("Passed local staging, checksum, argument delivery and response parsing without elevation.")
+        #endif
+    }
+}

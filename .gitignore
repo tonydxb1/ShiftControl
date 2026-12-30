@@ -1,0 +1,19 @@
+# Generated code, Apple test fixtures, bundles, test output and signing material
+/Build/
+*.app/
+*.dSYM/
+*.xcarchive/
+*.zip
+*.dmg
+*.log
+*.p12
+*.mobileprovision
+.env
+.env.*
+# macOS, Xcode and Python
+.DS_Store
+._*
+xcuserdata/
+DerivedData/
+__pycache__/
+*.pyc
