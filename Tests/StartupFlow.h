@@ -25,7 +25,7 @@ static void startupFlow(void) {
     unsupportedBuild=false;
     waits=3;
     assert(run("program",NULL) && waits==0);
-    assert(device.writes==1 && device.live.vars[3].number==185);
+    assert(device.writes==1 && device.live.vars[eppIndex].number==185);
     for (int j=0;j<7;j++) assert(device.live.classes[j].epp==185);
     assert(loadProfile(&s) && !strcmp(s.boot,session) && s.revision==2);
     assert(run("program",NULL) && device.writes==1);
@@ -56,9 +56,9 @@ static void startupFlow(void) {
     assert(device.writes==1 && loadProfile(&s) && equalValues(uniform(185),s.levels));
     assert(run("reapply","185") && loadProfile(&s) && s.revision==3 && equalValues(uniform(185),s.levels));
     assert(run("apply","0") && loadProfile(&s) && equalValues(uniform(0),s.levels));
-    device.live.vars[3].number=222; // an external policy change must not be persisted by Read
+    device.live.vars[eppIndex].number=222; // an external policy change must not be persisted by Read
     assert(run("read",NULL) && loadProfile(&s) && equalValues(uniform(0),s.levels));
-    device.live.vars[3].number=0;
+    device.live.vars[eppIndex].number=0;
     assert(!run("apply","256") && loadProfile(&s) && equalValues(uniform(0),s.levels));
     device.ignoreWrite=true;
     assert(!run("apply","64") && loadProfile(&s) && equalValues(uniform(0),s.levels));

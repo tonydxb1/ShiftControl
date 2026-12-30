@@ -13,6 +13,7 @@
 #error Startup tests require assertions
 #endif
 #define STARTUP_FIXTURE
+static const Values factory={128,{128,0,128,128,128,128,128}};
 #define BOOT "933711BE-F751-4162-BCAE-E9775B835A19"
 #define PREFIX "SC1 " BOOT " EPP "
 static struct {

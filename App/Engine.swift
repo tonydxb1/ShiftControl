@@ -44,8 +44,22 @@ enum SystemInfo {
     static let build = text("kern.osversion") ?? "Unknown"
     static let machine = text("hw.model") ?? "Unknown Mac"
     static let cpu = text("machdep.cpu.brand_string") ?? "Unknown processor"
-    static let supported = build == "22H730" && machine == "MacBookPro16,1" &&
-        cpu == "Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz" && int("machdep.cpu.signature") == 0x906ed
+    static let intelMacBookPro = shiftIntelNotebook()
+    private static let evaluation: (factory:Int?, reason:String) = {
+        var value: Int32 = -1
+        if let message = shiftEPPStatus(&value) { return (nil,String(cString:message)) }
+        return (Int(value),"")
+    }()
+    static let factoryEPP = evaluation.factory
+    static let supported = factoryEPP != nil
+    static let eppReason = evaluation.reason
+    static let lowPowerSupported = shiftPowerSupported()
+    static var lowPowerEnabled: Bool {
+        guard lowPowerSupported else { return false }
+        if let mode = int("machdep.xcpm.lpm_enabled") { return mode == 1 }
+        if #available(macOS 12.0, *) { return ProcessInfo.processInfo.isLowPowerModeEnabled }
+        return false
+    }
     static let step = text("machdep.cpu.features")?.split(separator: " ").contains("EST") ?? false
     static let threads = int("hw.logicalcpu") ?? ProcessInfo.processInfo.processorCount
     static let cores = int("hw.physicalcpu")
@@ -56,7 +70,10 @@ enum SystemInfo {
         var info = [String]()
         if let n = cores { info.append("\(n) cores") }
         info.append("\(threads) threads")
-        if supported { info.append("2.30 GHz base") }
+        if let suffix=cpu.components(separatedBy:" @ ").dropFirst().first,
+           suffix.hasSuffix("GHz"), let ghz=Double(suffix.dropLast(3)), ghz>0 && ghz<10 {
+            info.append(String(format:"%.2f GHz base",ghz))
+        }
         return info.joined(separator:"   ·   ")
     }
     static func battery() -> (String, String) {
@@ -125,7 +142,11 @@ struct Reading: Codable, Equatable {
     let levels: [Int]
     let revision: Int
     var value: Int { levels[0] }
-    var isStock: Bool { levels == [128,128,0,128,128,128,128,128] }
+    func matchesFactory(_ epp:Int?) -> Bool {
+        guard let n=epp, (1...255).contains(n) else {return false}
+        return levels == [n,n,0,n,n,n,n,n]
+    }
+    var isStock: Bool { matchesFactory(SystemInfo.factoryEPP) }
     var isUniform: Bool { levels.allSatisfy { $0 == value } }
     var kind: String { isStock ? "Apple defaults" : isUniform ? "All workloads" : "Mixed workloads" }
     static func decode(_ result: String, for action: Action) throws -> Reading {
@@ -145,7 +166,7 @@ struct Reading: Codable, Equatable {
 }
 enum Admin {
     static func repairSwitch() throws -> Reading {
-        guard SystemInfo.supported else {throw ControlError.failed("Unsupported hardware or macOS version.")}
+        guard SystemInfo.supported else {throw ControlError.failed(SystemInfo.eppReason)}
         let lines=try invoke(["switch-upgrade"]).split(whereSeparator:{ $0.isNewline })
         guard lines.count>=2, let response=lines.last,
               response=="SWITCH UPDATED" || response=="SWITCH UPDATED MANUAL" else {
@@ -169,7 +190,7 @@ enum Admin {
         }
     }
     static func execute(_ action: Action) throws -> Reading {
-        guard SystemInfo.supported else { throw ControlError.failed("This hardware or macOS build has not been validated.") }
+        guard SystemInfo.supported else { throw ControlError.failed(SystemInfo.eppReason) }
         switch action {
         case .apply(let n), .reapply(let n):
             guard (0...255).contains(n) else { throw ControlError.failed("Enter a whole number from 0 to 255.") }
@@ -179,7 +200,7 @@ enum Admin {
     }
     static func setStartup(_ enabled:Bool) throws -> Reading? {
         if enabled {
-            guard SystemInfo.supported else {throw ControlError.failed("Unsupported hardware or macOS version.")}
+            guard SystemInfo.supported else {throw ControlError.failed(SystemInfo.eppReason)}
             return try Reading.decode(invoke(["startup-on"]),for:.read)
         }
         guard try invoke(["startup-off"]).trimmingCharacters(in:.whitespacesAndNewlines)=="STARTUP OFF" else {
@@ -188,7 +209,7 @@ enum Admin {
         return nil
     }
     static func setPower(_ enabled:Bool, for source:Supply) throws {
-        guard SystemInfo.supported else { throw ControlError.failed("Unsupported hardware or macOS version.") }
+        guard SystemInfo.lowPowerSupported else { throw ControlError.failed("Low Power Mode is unavailable on this Mac.") }
         let target=enabled ? "1" : "0"
         let result=try invoke(["power",source.rawValue,target])
         guard result.split(whereSeparator: { $0.isNewline }).last=="POWER \(source.rawValue) \(target)" else {

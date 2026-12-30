@@ -11,6 +11,12 @@ import Foundation
             precondition((try? Reading.decode("EPP \(fields) 10",for:.reapply((n+1)%256)))==nil)
             precondition((try? Reading.decode("EPP \(fields) 10",for:.apply((n+1)%256)))==nil)
         }
+        for base in [128,144,146] {
+            let profile=Reading(levels:[base,base,0,base,base,base,base,base],revision:5)
+            precondition(profile.matchesFactory(base) && !profile.matchesFactory(nil))
+            precondition(!profile.matchesFactory(base+1))
+            precondition(!Reading(levels:Array(repeating:base,count:8),revision:5).matchesFactory(base))
+        }
         let stock="EPP 128 128 0 128 128 128 128 128 3"
         let r=try Reading.decode(stock,for:.restore)
         precondition(r.isStock && r.value==128 && !r.isUniform)
@@ -34,7 +40,7 @@ import Foundation
         print("Passed startup status, boot UUID, revision and record validation.")
         #if TEST_TRANSPORT
         // Linked with an unprivileged script and a fake executable. No device I/O.
-        guard SystemInfo.supported else { fatalError("Run transport test on the target Mac.") }
+        precondition(SystemInfo.supported && SystemInfo.lowPowerSupported)
         try Admin.setSwitching(PowerAssignments(battery:.efficiency,adapter:.performance).rules(using:.defaults))
         try Admin.setSwitching(PowerAssignments(adapter:.balanced).rules(using:.defaults))
         try Admin.setSwitching(nil)

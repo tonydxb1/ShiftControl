@@ -10,26 +10,13 @@
 #include <errno.h>
 
 typedef enum { UNKNOWN, BATTERY, ADAPTER } Source;
-typedef struct { int battery, adapter; } Profile;
+#include "PowerSettings.h"
 static int powerError(const char *error) {
     fprintf(stderr,"ShiftControl: %s\n",error);
     return 1;
 }
 static int value(Profile p,Source source) { return source==BATTERY?p.battery:p.adapter; }
 static const char *name(Source source) { return source==BATTERY?"battery":"adapter"; }
-static Profile parseSettings(FILE *file) {
-    Profile p={-1,-1};
-    char line[512], key[100];
-    int row=-1;
-    int *out=NULL;
-    while (fgets(line,sizeof(line),file)) {
-        if (!strncmp(line,"Battery Power:",14)) out=&p.battery;
-        else if (!strncmp(line,"AC Power:",9)) out=&p.adapter;
-        else if (line[0]!=' ' && line[0]!='\t') out=NULL;
-        else if (out && sscanf(line,"%99s %d",key,&row)==2 && !strcmp(key,"lowpowermode") && (row==0 || row==1)) *out=row;
-    }
-    return p;
-}
 #ifndef POWER_SIMULATION
 #include "Supply.h"
 static Source currentSource(void) {
@@ -43,13 +30,6 @@ static int liveMode(void) {
     int result=-1; size_t len=sizeof(result);
     if (sysctlbyname("machdep.xcpm.lpm_enabled",&result,&len,NULL,0)!=0 || len!=sizeof(result)) return -1;
     return result;
-}
-static Profile settings(void) {
-    FILE *f=popen("LC_ALL=C /usr/bin/pmset -g custom","r");
-    if (!f) return (Profile){-1,-1};
-    Profile p=parseSettings(f);
-    if (pclose(f)!=0) return (Profile){-1,-1};
-    return p;
 }
 static bool change(Source source,int mode) {
     if ((source!=BATTERY && source!=ADAPTER) || (mode!=0 && mode!=1)) return false;

@@ -1,0 +1,62 @@
+# Intel MacBook Pro test builds
+
+**Start with the read-only check.** Extract the whole 1.9 beta folder and open **Check Compatibility.command** beside ShiftControl.app. The command samples the CPU for one second without requesting administrator access. It prints a report in Terminal. It does not collect a serial number, open a network connection or change a power setting. If Terminal closes automatically, run the following command from the extracted folder.
+
+```sh
+./ShiftControl.app/Contents/MacOS/ShiftControl --compatibility
+```
+
+| Mac and system | Choose this build | What to expect |
+| --- | --- | --- |
+| 2016–2020 Intel MacBook Pro on macOS 11 or later | ShiftControl 1.9 beta | Speed Shift on eligible configurations, monitoring and independent Low Power Mode detection |
+| Earlier Intel MacBook Pro on macOS 11 or later | ShiftControl 1.9 beta | Monitoring and any available Low Power Mode controls |
+| 64-bit Intel MacBook Pro running Mac OS X 10.6 through macOS 10.15 | ShiftControl Legacy | Read-only menu bar monitor. Frequency and temperature depend on exposed sensors |
+| 32-bit Core Duo or older OS X 10.5–10.6 installation | ShiftControl Classic | Experimental menu bar monitor using the system Python and PyObjC. No GHz display |
+
+Find your [Mac model identifier](https://support.apple.com/en-au/108052) with `sysctl -n hw.model`. Mac OS X Tiger and Apple silicon are outside these builds. Legacy and Classic cannot set EPP. Earlier CPUs without [Intel hardware-controlled performance states and the EPP feature](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=462) cannot use the 0–255 control. Enhanced SpeedStep is a separate capability managed by macOS.
+
+The main app and Legacy have local ad-hoc signatures. Classic is unsigned. None are notarized. macOS may block them. Use a trusted build or review and compile the source. Keep security protections enabled.
+
+## What a candidate result means
+
+The app checks the Intel CPU, hardware model and board pairing, Darwin kernel 20–25, XCPM state, device and Apple's local X86PlatformPlugin profiles. The separate **Read EPP** button requests administrator approval to read the live XCPM v2 policy and compare it with the matching Apple profile. A successful read verifies the table at that moment. It does not measure a hardware EPP register or guarantee a particular CPU speed. Incompatible tables, unknown formats, active overrides and undetected hardware prevent EPP changes.
+
+The following numbers were extracted from Ventura 13.7.8 build 22H730. Other systems can differ. The app reads the local resources on each Mac. It never writes the table from another model. The [model and board list](../Helper/Models.def) uses [published board identifiers](https://github.com/dortania/OpenCore-Legacy-Patcher/blob/main/opencore_legacy_patcher/datasets/smbios_data.py).
+
+| Model | Local profiles tested | Frequency steps | Apple base EPP | Physical verification |
+| --- | ---: | ---: | ---: | --- |
+| MacBookPro13,1 | 2 | 5 | 128 | Pending, check override |
+| MacBookPro13,2 | 3 | 5 | 146 | Pending |
+| MacBookPro13,3 | 3 | 6 | 128 | Pending |
+| MacBookPro14,1 | 2 | 5 | 128 | Pending, check override |
+| MacBookPro14,2 | 3 | 5 | 146 | Pending |
+| MacBookPro14,3 | 3 | 6 | 128 | Pending |
+| MacBookPro15,1 | 5 | 7 | 128 | Pending |
+| MacBookPro15,2 | 3 | 7 | 144 | Pending |
+| MacBookPro15,3 | 5 | 7 | 128 | Pending |
+| MacBookPro15,4 | 2 | 7 | 144 | Pending, check scale conversion |
+| MacBookPro16,1 | 3 | 7 | 128 | i9-9880H, Ventura 13.7.8 only |
+| MacBookPro16,2 | 2 | 11 | 128 | Pending |
+| MacBookPro16,3 | 2 | 7 | 144 | Pending, check scale conversion |
+| MacBookPro16,4 | 3 | 7 | 128 | Pending |
+
+Apple's Ventura resources for MacBookPro13,1 and 14,1 specify an EPP override of 120. If macOS activates it, the app leaves EPP under system control. The 15,4 and 16,3 resources use a 13% workload scale. The simulation also tests a truncated 12% readback on those boards. Physical verification is still needed.
+
+## How to test on another Mac
+
+1. **Check compatibility.** Review the local report before sharing. A useful report includes the Mac identifier, CPU, OS build, displayed reason or candidate result, and whether frequency and temperature appeared.
+2. **Check the app.** Quit any other running copy first. Open the dashboard and menu. Verify that CPU load updates and missing sensors show as unavailable. If EPP is unavailable, stop here and record the reason.
+3. **Check the live table if you choose.** Use **Read EPP** once and record the result or complete error. This requires an administrator prompt. For a read-only evaluation leave Apply, Auto Switch, boot restore and Low Power Mode alone.
+4. **For an optional write test**, save work first. The helper uses a private macOS interface. On a Mac with no automatic power utility active, run the helper's `check` command below. It changes only the global EPP by one step, verifies the other fields, restores the initial policy and checks it again. A successful line includes `TESTED` and `RESTORED`. Read EPP again. If recovery cannot be verified, stop testing, disable any automatic EPP services and restart to reload Apple's policy.
+
+```sh
+sudo ./ShiftControl.app/Contents/Helpers/ShiftHelper check
+```
+
+Only run an administrator command for code you trust. No administrator command is needed to generate the report. Do not send passwords, account names, full system reports or serial numbers. A change in GHz alone cannot establish that an EPP value took effect.
+
+## Evidence for this beta
+
+- On the physical MacBookPro16,1, the new helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report also returned per-thread frequency and CPU temperature. No beta job was installed.
+- Offline tests exercised 41 Apple vectors on a simulated XCPM device. They covered every EPP value from 0 to 255, forced reapplication, restore, helper failures, power transitions, simulated wake, startup, overrides and rollback. The model tests include all 27 earlier Intel identifiers. No Apple resource data is packaged.
+- The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware. Older menu bar builds are experimental. See the [Legacy notes](../Legacy/README.md).

@@ -100,65 +100,84 @@ private struct DialFace:View,Animatable {
         get {value}
         set {value=newValue}
     }
+    private func unit(_ x:CGFloat,_ y:CGFloat) -> UnitPoint {
+        UnitPoint(x:x/Scale.width,y:y/Scale.height)
+    }
+    private var face:some View {
+        func metal(_ colors:[Color]) -> LinearGradient {
+            LinearGradient(colors:colors,startPoint:unit(179,36),endPoint:unit(179,242))
+        }
+        func ring(_ r:CGFloat) -> Path {
+            Path(ellipseIn:CGRect(x:Scale.center.x-r,y:Scale.center.y-r,width:2*r,height:2*r))
+        }
+        return ZStack {
+            ring(102).fill(metal([.white.opacity(0.18),.black.opacity(0.7)]))
+                .shadow(color:.black.opacity(0.55),radius:6,y:4)
+            ring(102).stroke(metal([.white.opacity(0.28),.black.opacity(0.5)]))
+            ring(99).fill(metal([Paint.panelTop,Paint.base]))
+            ring(98).stroke(metal([.black.opacity(0.55),.white.opacity(0.12)]))
+            ring(96).fill(RadialGradient(gradient:Gradient(colors:[Color(red:0.156,green:0.185,blue:0.211),Paint.panelBottom]),
+                                         center:unit(179,62),startRadius:0,endRadius:172))
+        }
+    }
+    // Batch the 81 ticks by style to keep the dial lightweight on Big Sur.
+    private func ticks(_ end:Double) -> some View {
+        var majorOn=Path(), majorOff=Path(), minorOn=Path(), minorOff=Path()
+        for index in 0...80 {
+            let degrees=Scale.start+Scale.sweep*Double(index)/80
+            let major=index.isMultiple(of:10)
+            let length:CGFloat=major ? 10 : index.isMultiple(of:5) ? 7 : 4
+            let mark=Scale.tick(degrees,116-length,116)
+            switch (major,degrees<=end) {
+            case (true,true): majorOn.addPath(mark)
+            case (true,false): majorOff.addPath(mark)
+            case (false,true): minorOn.addPath(mark)
+            case (false,false): minorOff.addPath(mark)
+            }
+        }
+        let large=StrokeStyle(lineWidth:2,lineCap:.round)
+        let small=StrokeStyle(lineWidth:1,lineCap:.round)
+        return ZStack {
+            majorOn.stroke(Paint.mint,style:large)
+            majorOff.stroke(Color.white.opacity(0.58),style:large)
+            minorOn.stroke(Paint.mint.opacity(0.72),style:small)
+            minorOff.stroke(Color.white.opacity(0.27),style:small)
+        }
+    }
     var body:some View {
-        Canvas { ctx,_ in
-            let center=Scale.center
-            let end=Scale.angle(value)
-            let track=Scale.arc(Scale.start+Scale.sweep)
-            func circle(_ p:CGPoint,_ radius:CGFloat) -> Path {
-                Path(ellipseIn:CGRect(x:p.x-radius,y:p.y-radius,width:radius*2,height:radius*2))
-            }
-            func metal(_ colors:[Color]) -> GraphicsContext.Shading {
-                .linearGradient(Gradient(colors:colors),startPoint:.init(x:179,y:36),endPoint:.init(x:179,y:242))
-            }
-            let face=circle(center,102)
-            ctx.drawLayer { layer in
-                layer.addFilter(.shadow(color:.black.opacity(0.55),radius:6,y:4))
-                layer.fill(face,with:metal([.white.opacity(0.18),.black.opacity(0.7)]))
-            }
-            ctx.stroke(face,with:metal([.white.opacity(0.28),.black.opacity(0.5)]),lineWidth:1)
-            ctx.fill(circle(center,99),with:metal([Paint.panelTop,Paint.base]))
-            ctx.stroke(circle(center,98),with:metal([.black.opacity(0.55),.white.opacity(0.12)]),lineWidth:1)
-            ctx.fill(circle(center,96),with:.radialGradient(Gradient(colors:[Color(red:0.156,green:0.185,blue:0.211),Paint.panelBottom]),center:.init(x:179,y:62),startRadius:0,endRadius:172))
-
-            ctx.stroke(track,with:.color(.black.opacity(0.50)),style:StrokeStyle(lineWidth:12,lineCap:.round))
-            ctx.stroke(track,with:.color(.white.opacity(0.13)),style:StrokeStyle(lineWidth:8,lineCap:.round))
+        let end=Scale.angle(value)
+        let p=Scale.point(end,Scale.radius)
+        let track=Scale.arc(Scale.start+Scale.sweep)
+        let active=LinearGradient(colors:[Color(red:0.135,green:0.69,blue:0.694),Paint.mint,Color(red:0.75,green:1,blue:0.80)],
+                                  startPoint:unit(52,176),endPoint:unit(300,30))
+        let size:CGFloat=dragging ? 22 : 18
+        ZStack {
+            face
+            track.stroke(Color.black.opacity(0.50),style:StrokeStyle(lineWidth:12,lineCap:.round))
+            track.stroke(Color.white.opacity(0.13),style:StrokeStyle(lineWidth:8,lineCap:.round))
             if value>0 {
-                let active=Scale.arc(end)
-                ctx.drawLayer { layer in
-                    layer.addFilter(.shadow(color:Paint.mint.opacity(0.32),radius:6))
-                    layer.stroke(active,with:.linearGradient(Gradient(colors:[Color(red:0.135,green:0.69,blue:0.694),Paint.mint,Color(red:0.75,green:1,blue:0.80)]),startPoint:.init(x:52,y:176),endPoint:.init(x:300,y:30)),style:StrokeStyle(lineWidth:8,lineCap:.round))
-                }
+                Scale.arc(end).stroke(active,style:StrokeStyle(lineWidth:8,lineCap:.round))
+                    .shadow(color:Paint.mint.opacity(0.32),radius:6)
             }
-            for index in 0...80 {
-                let degrees=Scale.start+Scale.sweep*Double(index)/80
-                let major=index.isMultiple(of:10)
-                let length:CGFloat=major ? 10 : index.isMultiple(of:5) ? 7 : 4
-                let color = degrees<=end ? Paint.mint.opacity(major ? 1 : 0.72) : Color.white.opacity(major ? 0.58 : 0.27)
-                ctx.stroke(Scale.tick(degrees,116-length,116),with:.color(color),style:StrokeStyle(lineWidth:major ? 2 : 1,lineCap:.round))
-            }
+            ticks(end)
             if let verified,abs(value-Double(verified))>0.5 {
-                ctx.stroke(Scale.tick(Scale.angle(Double(verified)),120,130),with:.color(.white),style:StrokeStyle(lineWidth:2,lineCap:.round))
+                Scale.tick(Scale.angle(Double(verified)),120,130).stroke(Color.white,style:StrokeStyle(lineWidth:2,lineCap:.round))
             }
-            let p=Scale.point(end,Scale.radius)
-            ctx.drawLayer { layer in
-                layer.addFilter(.shadow(color:.black.opacity(0.50),radius:3,y:1))
-                layer.fill(circle(p,dragging ? 11 : 9),with:.color(.white))
-            }
-            ctx.fill(circle(p,5),with:.color(Color(red:0.1,green:0.72,blue:0.62)))
+            Circle().fill(Color.white).frame(width:size,height:size).shadow(color:.black.opacity(0.50),radius:3,y:1).position(p)
+            Circle().fill(Color(red:0.1,green:0.72,blue:0.62)).frame(width:10,height:10).position(p)
         }
     }
 }
 
 struct Gauge: View {
     @ObservedObject var model: Dashboard
-    @FocusState private var editing:Bool
+    @State private var editing=false
     @State private var dragging=false
     @State private var hover=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func bump(_ delta:Int) -> some View {
         Button {
-            editing=false
+            NSApp.keyWindow?.makeFirstResponder(nil)
             model.select(model.angleValue+delta)
         } label: {
             Image(systemName:delta<0 ? "minus":"plus")
@@ -180,8 +199,8 @@ struct Gauge: View {
                 let value=(angle-Scale.start)*255/Scale.sweep
                 if !dragging && (value < -14 || value>269) {return}
                 if dragging && abs(Double(model.angleValue)-value)>200 {return}
+                if !dragging {NSApp.keyWindow?.makeFirstResponder(nil)}
                 dragging=true
-                editing=false
                 model.select(Int(value.rounded()))
             }.onEnded {_ in dragging=false})
             .accessibilityElement(children:.ignore)
@@ -197,17 +216,17 @@ struct Gauge: View {
                 .foregroundColor(Paint.muted).position(x:179,y:91).allowsHitTesting(false)
             HStack(spacing:2) {
                 bump(-1)
-                TextField("–",text:Binding(get:{model.text},set:{model.edit($0)}))
-                    .textFieldStyle(.plain)
+                TextField("–",text:Binding(get:{model.text},set:{model.edit($0)}),onEditingChanged:{editing=$0},onCommit:{
+                    if let n=model.number {model.select(n);NSApp.keyWindow?.makeFirstResponder(nil)}
+                })
+                    .textFieldStyle(PlainTextFieldStyle())
                     .multilineTextAlignment(.center)
                     .font(.system(size:60,weight:.semibold,design:.rounded).monospacedDigit())
                     .frame(width:124,height:72)
                     .foregroundColor(model.number==nil ? Paint.orange : Paint.ink)
                     .background(RoundedRectangle(cornerRadius:10).fill(.white.opacity(hover || editing ? 0.055 : 0)))
-                    .focused($editing)
                     .onHover {hover=$0}
-                    .onSubmit { if let n=model.number { model.select(n); editing=false } }
-                    .onExitCommand { model.select(model.angleValue); editing=false }
+                    .onExitCommand { model.select(model.angleValue);NSApp.keyWindow?.makeFirstResponder(nil) }
                     .accessibilityLabel("Target EPP, 0 to 255")
                     .help("Type any whole number from 0 to 255. Press Return to finish editing.")
                 bump(1)

@@ -13,10 +13,9 @@ private struct ThreadMeter:View {
             bars.foregroundColor(Color.white.opacity(0.083))
             LinearGradient(colors:[Color(red:0.21,green:0.70,blue:0.68),Paint.mint],startPoint:.bottom,endPoint:.top)
                 .frame(height:64).mask(bars)
-                .mask(alignment:.bottom) {
-                    Rectangle().frame(height:64*max(0,min(1,fraction)))
-                        .animation(reduceMotion ? nil : Paint.ease,value:fraction)
-                }
+                .mask(Rectangle().frame(height:64*max(0,min(1,fraction)))
+                    .frame(height:64,alignment:.bottom)
+                    .animation(reduceMotion ? nil : Paint.ease,value:fraction))
         }
     }
 }
@@ -65,9 +64,11 @@ struct Monitoring:View {
                 Text(thermal.0).fontWeight(.medium)
                     .help("Thermal pressure reported by macOS.")
                 Spacer()
-                Text(model.lowPower ? "Low power limit" : "CPU limit").foregroundColor(Paint.muted)
-                Text(model.cap.map { String(format:"%.1f GHz", Double($0)/10) } ?? "—").fontWeight(.medium)
-                    .help("The configured upper CPU ratio reported by macOS. Actual clock speed varies.")
+                if let cap=model.cap {
+                    Text(model.lowPower ? "Low power limit" : "CPU limit").foregroundColor(Paint.muted)
+                    Text(String(format:"%.1f GHz", Double(cap)/10)).fontWeight(.medium)
+                        .help("The configured upper CPU ratio reported by macOS. Actual clock speed varies.")
+                }
             }.font(.system(size:12)).lineLimit(1)
         }.padding(.horizontal,18).frame(width:388,height:158)
     }
@@ -96,7 +97,7 @@ private struct VerifiedEPP:View {
                     .font(.system(size:12,weight:.medium)).frame(width:104,height:32).contentShape(Rectangle())
             }.buttonStyle(InsetButton(radius:16))
                 .disabled(model.busy || !SystemInfo.supported)
-                .help("Read the current CPU policy with administrator approval and load it into the dial.")
+                .help("Check the active macOS policy against this Mac’s factory profile and load its current EPP into the dial.")
         }.padding(.horizontal,20)
     }
 }
@@ -105,27 +106,34 @@ private struct PowerControls:View {
     @ObservedObject var model:Dashboard
     var body:some View {
         HStack(spacing:0) {
-            HStack(spacing:8) {
+            HStack(spacing:6) {
                 Image(systemName:"leaf").foregroundColor(model.lowPower ? Paint.mint : Paint.muted)
-                Text("Low Power Mode")
-                Spacer()
-                if model.changingPower { ProgressView().controlSize(.small) }
-                Toggle("Low Power Mode",isOn:Binding(get:{model.lowPower},set:{model.setPower($0)}))
-                    .labelsHidden()
-                    .disabled(model.busy || !SystemInfo.supported || model.supply==nil)
-                    .accessibilityLabel("Low Power Mode on " + (model.supply?.description ?? "current source"))
-            }.help("Changes only the setting for \(model.supply?.description ?? "the active power source"). This preference persists after restart.")
-                .frame(width:207)
+                Text("Low Power Mode").lineLimit(1).minimumScaleFactor(0.9)
+                Spacer(minLength:0)
+                if SystemInfo.lowPowerSupported {
+                    if model.changingPower { ProgressView().controlSize(.small) }
+                    Toggle("Low Power Mode",isOn:Binding(get:{model.lowPower},set:{model.setPower($0)}))
+                        .labelsHidden()
+                        .disabled(!model.canChangePower)
+                        .accessibilityLabel("Low Power Mode on " + (model.supply?.description ?? "current source"))
+                } else {
+                    Text("Unavailable").font(.system(size:12)).foregroundColor(Paint.muted)
+                }
+            }.help(model.powerSummary).frame(width:207)
             Rectangle().fill(Paint.line).frame(width:1,height:20).padding(.horizontal,29)
-            HStack(spacing:8) {
+            HStack(spacing:6) {
                 Image(systemName:"power").foregroundColor(model.startup.exists ? Paint.mint : Paint.muted)
-                Text("Restore EPP at boot")
-                Spacer()
-                if model.changingStartup {ProgressView().controlSize(.small)}
-                Toggle("Restore EPP at boot",isOn:Binding(get:{model.startup.exists},set:{model.setStartup($0)}))
-                    .labelsHidden()
-                    .disabled(model.busy || (!model.startup.exists && !SystemInfo.supported))
-                    .accessibilityHint(model.startupSummary)
+                Text("Restore EPP at boot").lineLimit(1).minimumScaleFactor(0.9)
+                Spacer(minLength:0)
+                if SystemInfo.supported || model.startup.exists {
+                    if model.changingStartup {ProgressView().controlSize(.small)}
+                    Toggle("Restore EPP at boot",isOn:Binding(get:{model.startup.exists},set:{model.setStartup($0)}))
+                        .labelsHidden()
+                        .disabled(model.busy)
+                        .accessibilityHint(model.startupSummary)
+                } else {
+                    Text("Unavailable").font(.system(size:12)).foregroundColor(Paint.muted)
+                }
             }.help(model.startupSummary).frame(width:232)
             Rectangle().fill(Paint.line).frame(width:1,height:20).padding(.horizontal,29)
             HStack(spacing:8) {
@@ -135,32 +143,81 @@ private struct PowerControls:View {
                 Image(systemName:SystemInfo.step ? "checkmark.circle" : "minus.circle").foregroundColor(SystemInfo.step ? Paint.mint : Paint.muted)
                 Text(SystemInfo.step ? "Supported" : "Unavailable").foregroundColor(Paint.muted)
             }.help("Enhanced Intel SpeedStep is a separate legacy feature. macOS controls frequency selection.")
-        }.font(.system(size:13,weight:.medium)).controlSize(.small).toggleStyle(.switch)
+        }.font(.system(size:13,weight:.medium)).controlSize(.small).toggleStyle(SwitchToggleStyle())
             .padding(.horizontal,34).frame(height:56)
     }
 }
 
 struct HelpPanel: View {
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.presentationMode) private var presentation
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("How Speed Shift works").font(.title2.bold())
-            Text("Type 0–255 or drag the dial. Lower EPP favors performance and higher EPP favors efficiency. Apply sets the default and all seven workload preferences, including real-time tasks.")
-            Text("Read EPP checks macOS. Reapply sends the same value again with administrator approval. The white tick shows the last verified EPP. Apple defaults restores 128 for normal work and 0 for short real-time tasks. macOS manages SpeedStep.")
-            Text("Power and startup").font(.headline).foregroundColor(Paint.mint)
-            Text("Use Edit presets (⌘,) to set shortcuts and assign them to battery and AC power. Auto Switch checks EPP on wake and every minute. Manual changes take priority until the power source or system policy changes. Choose Keep current for both to remove switching.")
-            Text("Restore EPP at boot saves verified settings. At startup, an assigned power preset takes priority. Turning off boot restore keeps automatic switching enabled.")
+            if SystemInfo.supported {
+                Text("How Speed Shift works").font(.title2.bold())
+                Text("Read EPP checks the active macOS policy against this Mac’s factory profile. Apply checks compatibility first, then sets the default and seven workloads, including real-time tasks.")
+                Text("Drag or type 0–255. Lower values favor performance. Higher values favor efficiency. The white tick marks the last verified EPP. Reapply sends it again. Apple defaults restores this Mac’s factory EPP settings.")
+                Text("Power and startup").font(.headline).foregroundColor(Paint.mint)
+                Text("Edit presets (⌘,) assigns targets to battery or AC power. Auto Switch checks EPP on wake and every minute. Manual changes take priority until a power or policy change. Select Keep current for both to remove switching.")
+                Text("Restore EPP at boot saves verified settings. Assigned power presets take priority. Turning off boot restore keeps automatic switching enabled.")
+            } else {
+                Text("CPU monitoring").font(.title2.bold())
+                Text(SystemInfo.eppReason)
+                Text("macOS manages CPU speed. Load bars show how busy each logical processor is. Thermal state describes system-wide heat pressure.")
+                Text("If a previous version installed Auto Switch or boot restore, use the dashboard to remove each helper separately.")
+            }
             Text("Comparing settings").font(.headline).foregroundColor(Paint.mint)
             Text("Keep the workload steady for 10 seconds before and after a change. A dashed line marks each change. The arrow compares the two averages. Hover over the last minute of readings to inspect individual samples.")
-            Text("Frequency is the active-time average across all threads over the last second. Temperature comes from the Intel CPU sensor. The CPU limit is a separate ceiling.")
-            Text("Low Power Mode changes only the current power profile and persists across restarts. It can limit the impact of EPP.")
+            Text("Frequency averages active CPU time across reporting threads. Temperature comes from a CPU sensor. Missing readings leave gaps. The CPU limit is a separate ceiling.")
+            if SystemInfo.lowPowerSupported {
+                Text("Low Power Mode changes only the current power profile and persists across restarts.")
+            }
             HStack {
                 Text("Manual changes require administrator approval.").font(.caption).foregroundColor(Paint.muted)
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { presentation.wrappedValue.dismiss() }.keyboardShortcut(.defaultAction)
             }
         }.font(.system(size:13)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
             .padding(22).frame(width:426).background(Paint.base).foregroundColor(Paint.ink)
+    }
+}
+
+private struct MonitoringOverview: View {
+    @ObservedObject var model:Dashboard
+    private func detail(_ name:String,_ value:String) -> some View {
+        HStack {
+            Text(name).foregroundColor(Paint.muted)
+            Spacer()
+            Text(value).fontWeight(.medium)
+        }.font(.system(size:13)).lineLimit(1).minimumScaleFactor(0.85)
+    }
+    var body:some View {
+        let version=ProcessInfo.processInfo.operatingSystemVersion
+        VStack(alignment:.leading,spacing:16) {
+            Label("System overview",systemImage:"laptopcomputer").font(.system(size:17,weight:.semibold))
+            VStack(spacing:14) {
+                detail("Model",SystemInfo.machine)
+                detail("macOS","\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)  ·  \(SystemInfo.build)")
+                detail("Power source",model.source.0)
+            }.padding(16).background(RoundedRectangle(cornerRadius:12).fill(Paint.surface))
+            Rectangle().fill(Paint.line).frame(height:1)
+            Label("EPP controls unavailable",systemImage:"info.circle")
+                .font(.system(size:15,weight:.semibold)).foregroundColor(Paint.orange)
+            Text(SystemInfo.eppReason).fixedSize(horizontal:false,vertical:true)
+            Text(SystemInfo.lowPowerSupported
+                 ? "Use Low Power Mode below to adjust energy use for the current power source. macOS manages CPU speed."
+                 : "macOS manages CPU speed. You can still track CPU load and thermal state, and inspect any available sensor readings.")
+                .foregroundColor(Paint.muted).fixedSize(horizontal:false,vertical:true)
+            Spacer(minLength:0)
+            if model.automation.exists {
+                Button(action:model.removeSwitching) {
+                    Label("Remove Auto Switch…",systemImage:"trash")
+                        .font(.system(size:13,weight:.medium)).frame(maxWidth:.infinity).frame(height:34).contentShape(Rectangle())
+                }.buttonStyle(InsetButton(radius:12))
+                    .disabled(model.busy)
+                    .help("Remove the installed switching helper with administrator approval.")
+            }
+        }.font(.system(size:14)).lineSpacing(2).padding(24)
+            .frame(width:398,height:470,alignment:.topLeading).instrument()
     }
 }
 
@@ -169,8 +226,12 @@ struct Panel: View {
     @ObservedObject var model: Dashboard
     @State private var showHelp=false
     private var message:(String,String,Color) {
-        if !SystemInfo.supported {return ("exclamationmark.triangle","Unverified CPU or macOS build. Changes disabled.",Paint.orange)}
         if model.busy { return ("lock","Waiting for administrator approval…",Paint.muted) }
+        if !SystemInfo.supported {
+            if let note=model.note {return ("info.circle",note,Paint.ink)}
+            if model.startup.exists {return ("info.circle","Turn off Restore EPP at boot to remove the installed startup helper.",Paint.ink)}
+            return ("info.circle","Close the window to monitor CPU activity from the menu bar.",Paint.muted)
+        }
         guard let n=model.number else {return ("exclamationmark.circle","Enter a whole number from 0 to 255.",Paint.orange)}
         if model.automation == .incomplete {return ("exclamationmark.triangle","Automatic switching incomplete. Check Edit presets.",Paint.orange)}
         if let issue=model.automaticIssue {return ("exclamationmark.triangle",issue,Paint.orange)}
@@ -188,6 +249,7 @@ struct Panel: View {
         }
         if model.unchanged {return ("checkmark.circle","EPP matches all workloads.",Paint.mint)}
         if model.automation.rules != nil {return ("lock","Manual EPP applies until a power or policy change.",Paint.muted)}
+        if model.reading==nil {return ("lock","Use Read EPP to check compatibility. Apply also checks before writing.",Paint.muted)}
         return ("lock","EPP applies to all workloads until restart.",Paint.muted)
     }
     private var header:some View {
@@ -200,7 +262,7 @@ struct Panel: View {
                     .lineLimit(1).minimumScaleFactor(0.82)
             }
             Spacer()
-            if let rules=model.automation.rules,let source=model.supply {
+            if SystemInfo.supported,let rules=model.automation.rules,let source=model.supply {
                 let name=rules.assignments[source]?.title ?? "Keep current"
                 Button(action:model.showPresetEditor) {
                     HStack(spacing:7) {
@@ -215,12 +277,12 @@ struct Panel: View {
             Rectangle().fill(Paint.line).frame(width:1,height:18)
             HStack(spacing:7) {
                 Image(systemName:model.source.1).font(.system(size:16))
-                Text(model.source.0).font(.system(size:13,weight:.medium)).monospacedDigit().fixedSize()
+                Text(model.source.0).font(.system(size:13,weight:.medium).monospacedDigit()).fixedSize()
             }
             Button {showHelp.toggle()} label: {
                 Image(systemName:"questionmark").font(.system(size:13,weight:.semibold)).frame(width:28,height:28).contentShape(Rectangle())
             }.buttonStyle(InsetButton(radius:14))
-                .help("About Speed Shift, SpeedStep and restoring defaults")
+                .help("About monitoring and available power controls")
                 .accessibilityLabel("Help")
                 .popover(isPresented:$showHelp,arrowEdge:.bottom) { HelpPanel() }
         }.padding(.horizontal,24).frame(height:70)
@@ -248,14 +310,9 @@ struct Panel: View {
             VerifiedEPP(model:model).frame(height:73)
         }.frame(width:398,height:470).instrument().disabled(model.busy)
     }
-    private var footer:some View {
-        let state=message
+    @ViewBuilder private var eppActions:some View {
         let applied=model.number.map(model.shouldReapply) ?? false
-        return HStack(spacing:10) {
-            if model.busy { ProgressView().controlSize(.small) }
-            else {Image(systemName:state.0).foregroundColor(state.0=="checkmark.circle" ? Paint.mint : state.2).font(.system(size:15))}
-            Text(state.1).font(.system(size:12,weight:.medium)).foregroundColor(state.2).lineLimit(2)
-            Spacer()
+        Group {
             Button {
                 NSApp.keyWindow?.makeFirstResponder(nil)
                 model.run(.restore)
@@ -263,7 +320,7 @@ struct Panel: View {
                 Label("Apple defaults",systemImage:"arrow.counterclockwise").font(.system(size:13,weight:.medium))
                     .frame(width:144,height:36).contentShape(Rectangle())
             }.buttonStyle(InsetButton(radius:18))
-                .help("Restore EPP 128 with 0 for short real-time tasks. Low Power Mode stays unchanged.")
+                .help("Restore this Mac’s factory EPP settings. Low Power Mode stays unchanged.")
             Button {
                 NSApp.keyWindow?.makeFirstResponder(nil)
                 if let n=model.number {model.applyManually(n)}
@@ -276,16 +333,25 @@ struct Panel: View {
                 .disabled(model.number==nil)
                 .keyboardShortcut(.return,modifiers:.command)
                 .help(applied ? "Send EPP again with administrator approval and verify all eight values (⌘ Return)." : "Request and verify this EPP for the default and all seven workloads (⌘ Return).")
+        }.disabled(model.busy)
+    }
+    private var footer:some View {
+        let state=message
+        return HStack(spacing:10) {
+            if model.busy { ProgressView().controlSize(.small) }
+            else {Image(systemName:state.0).foregroundColor(state.0=="checkmark.circle" ? Paint.mint : state.2).font(.system(size:15))}
+            Text(state.1).font(.system(size:12,weight:.medium)).foregroundColor(state.2).lineLimit(2)
+            Spacer()
+            if SystemInfo.supported {eppActions}
         }.padding(.horizontal,22).frame(height:64)
             .background(Paint.surface.opacity(0.44))
-            .overlay(alignment:.top) { Rectangle().fill(Paint.line).frame(height:1) }
-            .disabled(model.busy || !SystemInfo.supported)
+            .overlay(Rectangle().fill(Paint.line).frame(height:1),alignment:.top)
     }
     var body: some View {
         VStack(spacing:0) {
             header
             HStack(spacing:16) {
-                left
+                if SystemInfo.supported {left} else {MonitoringOverview(model:model)}
                 VStack(spacing:12) {
                     Monitoring(model:model).instrument()
                     Trend(metric:.frequency,history:model.history).frame(width:388,height:144).instrument()
@@ -296,10 +362,10 @@ struct Panel: View {
             footer
         }.frame(width:Self.size.width,height:Self.size.height)
             .background(Paint.base).foregroundColor(Paint.ink)
-            .tint(Paint.mint).preferredColorScheme(.dark)
+            .accentColor(Paint.mint).preferredColorScheme(.dark)
             .sheet(isPresented:$model.editingPresets) { PresetEditor(model:model) }
-            .alert("ShiftControl",isPresented:Binding(get:{model.trouble != nil},set:{ if !$0 {model.trouble=nil} })) {
-                Button("OK") {model.trouble=nil}
-            } message: {Text(model.trouble ?? "")}
+            .alert(isPresented:Binding(get:{model.trouble != nil},set:{ if !$0 {model.trouble=nil} })) {
+                Alert(title:Text("ShiftControl"),message:Text(model.trouble ?? ""),dismissButton:.default(Text("OK")))
+            }
     }
 }

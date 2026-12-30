@@ -7,11 +7,12 @@ import SwiftUI
 struct MenuSummary: View {
     @ObservedObject var model: Dashboard
     private var reading:Reading? {
-        guard let r=model.reading, r.revision==SystemInfo.revision else {return nil}
+        guard SystemInfo.supported,let r=model.reading, r.revision==SystemInfo.revision else {return nil}
         return r
     }
     private var status:String {
         if model.busy { return "Waiting for administrator approval…" }
+        if !SystemInfo.supported {return "EPP unavailable · Open for details"}
         if let issue=model.automaticIssue {return issue.components(separatedBy:". ").first ?? issue}
         if let n=model.note,n.contains("unverified") || n.contains("Waiting") || n.contains("cancelled") {return n}
         if let r=reading, !r.isUniform { return r.kind }
@@ -23,7 +24,7 @@ struct MenuSummary: View {
             let names=model.presets.matches(r.value)
             return names.count==1 ? names[0].title : "All workloads"
         }
-        return "Choose Read EPP to verify"
+        return "Read EPP checks policy compatibility"
     }
     static let size=NSSize(width:306,height:134)
     private func metric(_ label:String,_ number:String,_ unit:String,_ color:Color) -> some View {
@@ -46,10 +47,14 @@ struct MenuSummary: View {
                 Text("ShiftControl").font(.system(size:14,weight:.semibold))
                 Spacer()
                 Image(systemName:model.source.1)
-                Text(model.source.0).monospacedDigit()
+                Text(model.source.0).font(.system(size:12,weight:.medium).monospacedDigit())
             }.font(.system(size:12,weight:.medium))
             HStack(spacing:0) {
-                metric("Verified EPP",reading.map { String($0.value) } ?? "—","",Paint.ink)
+                if SystemInfo.supported {
+                    metric("Last EPP",reading.map { String($0.value) } ?? "—","",Paint.ink)
+                } else {
+                    metric("CPU load",model.load.map { String(Int(($0*100).rounded())) } ?? "—","%",Paint.ink)
+                }
                 Spacer()
                 divider
                 Spacer()
@@ -77,9 +82,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private(set) var tracking=false
     private var presets=[PresetKind:NSMenuItem]()
     private var lowPower:NSMenuItem!
-    private var read:NSMenuItem!
-    private var repair:NSMenuItem!
-    private var edit:NSMenuItem!
+    private var read:NSMenuItem?
+    private var repair:NSMenuItem?
+    private var edit:NSMenuItem?
     private var quit:NSMenuItem!
     private var updateToken:AnyCancellable?
     var onVisibilityChange:(() -> Void)?
@@ -102,22 +107,26 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         header.isEnabled=false
         menu.addItem(header)
         menu.addItem(.separator())
-        let group=menu.addItem(withTitle:"Apply EPP preset",action:nil,keyEquivalent:"")
-        group.isEnabled=false
-        group.attributedTitle=NSAttributedString(string:"Apply EPP preset",attributes:[
-            .font:NSFont.systemFont(ofSize:11,weight:.semibold),.foregroundColor:NSColor.secondaryLabelColor])
-        for kind in PresetKind.allCases {
-            let row=command(kind.title,kind.symbol,#selector(apply(_:)))
-            row.representedObject=kind.rawValue
-            row.toolTip="Apply the saved EPP with administrator approval"
-            presets[kind]=row
+        if SystemInfo.supported {
+            let group=menu.addItem(withTitle:"Apply EPP preset",action:nil,keyEquivalent:"")
+            group.isEnabled=false
+            group.attributedTitle=NSAttributedString(string:"Apply EPP preset",attributes:[
+                .font:NSFont.systemFont(ofSize:11,weight:.semibold),.foregroundColor:NSColor.secondaryLabelColor])
+            for kind in PresetKind.allCases {
+                let row=command(kind.title,kind.symbol,#selector(apply(_:)))
+                row.representedObject=kind.rawValue
+                presets[kind]=row
+            }
+            menu.addItem(.separator())
         }
-        menu.addItem(.separator())
-        lowPower=command("Low Power Mode","leaf",#selector(togglePower))
-        read=command("Read EPP…","arrow.clockwise",#selector(readEPP))
-        repair=command("Repair Auto Switch…","wrench.and.screwdriver",#selector(repairSwitch))
-        repair.toolTip="Restart and verify the Auto Switch helper with administrator approval"
-        edit=command("Edit Presets…","slider.horizontal.3",#selector(editPresets))
+        lowPower=command(SystemInfo.lowPowerSupported ? "Low Power Mode" : "Low Power Mode unavailable","leaf",#selector(togglePower))
+        if SystemInfo.supported {
+            read=command("Read EPP…","arrow.clockwise",#selector(readEPP))
+            read?.toolTip="Check the active macOS policy against the stock profile and read EPP."
+            repair=command("Repair Auto Switch…","wrench.and.screwdriver",#selector(repairSwitch))
+            repair?.toolTip="Restart and verify the Auto Switch helper with administrator approval"
+            edit=command("Edit Presets…","slider.horizontal.3",#selector(editPresets))
+        }
         menu.addItem(.separator())
         _=command("Open ShiftControl","macwindow",#selector(showWindow))
         quit=command("Quit ShiftControl","power",#selector(quitApp))
@@ -153,12 +162,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             row.toolTip=checked ? "Reapply EPP \(n) with administrator approval" : "Apply EPP \(n) with administrator approval"
         }
         lowPower.state=model.lowPower ? .on : .off
-        lowPower.isEnabled=supported && model.supply != nil
-        lowPower.toolTip="Change Low Power Mode for \(model.supply?.description ?? "the current power source")"
-        read.isEnabled=supported
-        repair.isHidden=model.automaticIssue==nil || model.automation.rules==nil
-        repair.isEnabled=supported && !repair.isHidden
-        edit.isEnabled=available
+        lowPower.isEnabled=available && model.canChangePower
+        lowPower.toolTip=model.powerSummary
+        read?.isEnabled=supported
+        let canRepair=model.automaticIssue != nil && model.automation.rules != nil
+        repair?.isHidden = !canRepair
+        repair?.isEnabled=supported && canRepair
+        edit?.isEnabled=supported
         quit.isEnabled = !model.busy
     }
     func menuWillOpen(_ menu:NSMenu) {

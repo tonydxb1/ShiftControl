@@ -72,13 +72,45 @@ struct History {
     }
 }
 
+// A missing driver or sensor should not force the other driver to reconnect
+// or trigger an SMC key scan every second. Retry sooner after a wake or gap.
+struct SensorReader<Source> {
+    private let make: () -> Source
+    private let sample: (Source) -> Double?
+    private var source: Source?
+    private var failures = 0
+    private var retryAt: TimeInterval = 0
+
+    init(_ make: @escaping () -> Source, sample: @escaping (Source) -> Double?) {
+        self.make = make
+        self.sample = sample
+    }
+
+    mutating func read(at time: TimeInterval, reset: Bool) -> Double? {
+        if reset {
+            source = nil
+            failures = 0
+            retryAt = 0
+        }
+        guard time >= retryAt else { return nil }
+        if source == nil { source = make() }
+        let value = source.flatMap(sample)
+        failures = value == nil ? failures + 1 : 0
+        if failures >= 3 {
+            source = nil
+            failures = 0
+            retryAt = time + 30
+        }
+        return value
+    }
+}
+
 final class LiveMonitor {
     private let queue=DispatchQueue(label:"local.shiftcontrol.sensors",qos:.utility)
-    private var frequency:IntelFrequency?
-    private var temperature:CPUTemperature?
+    private var frequency = SensorReader(IntelFrequency.init) { $0.readGHz() }
+    private var temperature = SensorReader(CPUTemperature.init) { $0.read() }
     private var previous:TimeInterval=0
     private var pending=false
-    private var failedReads=0
 
     // Called on the main queue. A slow sensor cannot queue a backlog or block editing.
     func poll(_ completion:@escaping (Sample)->Void) {
@@ -86,15 +118,10 @@ final class LiveMonitor {
         pending=true
         queue.async {
             let time=Date.timeIntervalSinceReferenceDate
-            if time-self.previous>5 || time<self.previous || self.failedReads>=3 || self.frequency==nil {
-                self.frequency=IntelFrequency()
-                self.temperature=CPUTemperature()
-                self.failedReads=0
-            }
+            let reset = time-self.previous>5 || time<self.previous
             self.previous=time
-            let clock=self.frequency?.readGHz()
-            let temp=self.temperature?.read()
-            self.failedReads=clock==nil ? self.failedReads+1 : 0
+            let clock = self.frequency.read(at: time, reset: reset)
+            let temp = self.temperature.read(at: time, reset: reset)
             let sample=Sample(time:time,frequency:clock,temperature:temp)
             // NSMenu tracks pointer events in a nested run loop. Deliver on
             // common modes so the visible menu can update during tracking.

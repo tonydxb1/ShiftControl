@@ -384,6 +384,10 @@ static void switchFlow(void) {
     now+=60000;
     device.reloads++;
     assert(!stepSwitch(&last) && device.opens==opens);
+    supply=PLUGGED_IN;
+    wake++;
+    assert(!stepSwitch(&last) && switchUnsafe && device.opens==opens);
+    checkStatus(PLUGGED_IN,1,30,0);
 
     assert(!unlink(STATE_FILE) && !unlink(LOCK_FILE) && !unlink(JOB_TOOL) && !unlink(JOB_PLIST));
     assert(!rmdir(STATE_DIR));

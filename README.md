@@ -12,8 +12,13 @@
   <a href="docs/guide.md">User guide</a>
 </p>
 
-> [!IMPORTANT]
-> **Only one configuration is supported.** ShiftControl 1.8 requires a `MacBookPro16,1` with an Intel Core i9-9880H and macOS Ventura 13.7.8 **build 22H730**. The CPU controls check this configuration before making changes. Other Intel models, other OS builds and Apple silicon are unsupported.
+## Intel MacBook Pro compatibility beta
+
+This branch builds **ShiftControl 1.9 beta** for macOS 11 and later, plus two [read-only monitors for older systems](Legacy/README.md). The main app detects Speed Shift EPP, Low Power Mode and live sensors separately. See [test builds and the model matrix](docs/compatibility.md) before trying CPU controls.
+
+**Only MacBookPro16,1 with an i9-9880H on Ventura 13.7.8 build 22H730 has passed a live EPP test.** The simulated test suite covers Apple profiles for 14 candidate model identifiers. Earlier MacBook Pros without hardware EPP can use the monitor.
+
+The download above is the previous **1.8 release** for that exact i9 configuration. It does not include these beta changes.
 
 ![ShiftControl dashboard with an EPP dial, three editable presets, CPU load, frequency and temperature](docs/dashboard.png)
 
@@ -37,7 +42,7 @@ ShiftControl sets Intel Speed Shift’s **Energy Performance Preference (EPP)** 
 
 The app reads the macOS CPU policy. It cannot verify the EPP register on each logical processor. macOS manages legacy SpeedStep.
 
-## Getting started
+## Getting started with 1.8
 
 1. Confirm the model, processor and OS build with the read-only commands below.
 2. Download the ZIP and its `.sha256` file from the [release](https://github.com/TonixDD/ShiftControl/releases/tag/v1.8). In the download directory, run `shasum -a 256 -c ShiftControl-1.8-macOS-Intel.zip.sha256`.
@@ -64,15 +69,17 @@ Auto Switch and Restore EPP at boot are optional system services. Enabling them 
 
 ## Build from source
 
-The release was built on an Intel Mac with Xcode 15.2. The scripts use the selected macOS SDK and do not fetch dependencies. The test suite also needs Python 3 and the supported Mac’s system profile.
+Use an Intel Mac with Xcode 15.2 and the beta source folder. The scripts use the selected macOS SDK and do not fetch dependencies. The full offline suite needs Python 3 and the 14 Apple board resources present on the Ventura test system. Missing profiles are reported explicitly.
 
 ```sh
-git clone https://github.com/TonixDD/ShiftControl.git
-cd ShiftControl
 ./build.sh
+./Build/ShiftControl.app/Contents/MacOS/ShiftControl --compatibility
 ./test.sh
+./Legacy/test.sh
+./Legacy/build-classic.sh
+./package-beta.sh
 ```
 
-The app is written to `Build/ShiftControl.app`. Building and testing do not install background services. The tests use simulated CPU transactions and extract test fixtures from local system files into the ignored `Build/` directory.
+The app is written to `Build/ShiftControl.app`. The packaging script bundles the three existing builds with test instructions, extracts them to verify their contents and prints the output folder. Building and testing do not install background services. The tests use simulated CPU transactions and extract test fixtures from local system files into the ignored `Build/` directory.
 
 [App source](App/) · [Helpers](Helper/) · [Tests](Tests/) · [MIT license](LICENSE)

@@ -1,6 +1,7 @@
 // Exercise the real CLI and transaction code against an in-memory XCPM device.
 // The startup fixtures also use temporary files under Build.
-#include "../Helper/Policy.h"
+#include "../Helper/Stock.h"
+#include <IOKit/IOKitLib.h>
 #include <assert.h>
 #include <cpuid.h>
 #include <errno.h>
@@ -22,6 +23,13 @@
 
 enum { fakeFD = 41 };
 static Vector stock;
+static Values factory;
+static const Model *model;
+static int eppIndex;
+static bool wrongBoard,virtualCPU,missingEPP;
+static const char *spoofModel;
+#define SHIFT_MOCK_BOARD
+static bool boardMatches(const char *id) { return !wrongBoard && !strcmp(id,model->board); }
 #ifdef STARTUP_FIXTURE
 static const char *session;
 static bool unsupportedBuild;
@@ -40,7 +48,7 @@ static struct {
     unsigned opens, reads, writes, delays, reloads;
     int access;
     unsigned failRead, failWrites, reloadDuringRead;
-    bool frozenRevision;
+    bool frozenRevision,tableDrift,policyReload,override;
     bool ignoreWrite, partialWrite, drift, failSignalGuard, unprivileged;
     char out[256], err[512];
 } device;
@@ -57,16 +65,16 @@ static int fakeSysctl(const char *key, void *value, size_t *len, void *newValue,
     int n = 0;
     #ifdef STARTUP_FIXTURE
     if (!strcmp(key,"kern.bootsessionuuid")) s=session;
-    else if (unsupportedBuild && !strcmp(key,"kern.osversion")) s="unsupported";
+    else if (unsupportedBuild && !strcmp(key,"kern.osrelease")) s="unsupported";
     else
     #endif
-    if (!strcmp(key, "kern.osversion")) s = "22H730";
-    else if (!strcmp(key, "hw.model")) s = "MacBookPro16,1";
-    else if (!strcmp(key, "machdep.cpu.brand_string")) s = "Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz";
-    else if (!strcmp(key, "machdep.cpu.signature")) n = 0x906ed;
+    if (!strcmp(key, "kern.osrelease")) s = "22.6.0";
+    else if (!strcmp(key, "hw.model")) s = spoofModel ? spoofModel : model->model;
+    else if (!strcmp(key, "machdep.cpu.vendor")) s = "GenuineIntel";
     else if (!strcmp(key, "machdep.xcpm.mode")) n = 1;
     else if (!strcmp(key, "machdep.xcpm.vectors_loaded_count")) n = 1 + (device.frozenRevision ? 0 : (int)device.writes) + (int)device.reloads;
-    else assert(!strcmp(key, "machdep.xcpm.pcps_mode") || !strcmp(key, "machdep.xcpm.epp_override"));
+    else if (!strcmp(key,"machdep.xcpm.epp_override")) n=device.override ? 120 : 0;
+    else assert(!strcmp(key,"machdep.xcpm.pcps_mode"));
     size_t size = s ? strlen(s) + 1 : sizeof(n);
     assert(*len >= size);
     *len = size;
@@ -77,7 +85,8 @@ static int fakeSysctl(const char *key, void *value, size_t *len, void *newValue,
 static int fakeCPUID(unsigned leaf, unsigned *a, unsigned *b, unsigned *c, unsigned *d) {
     assert(leaf == 1 || leaf == 6);
     *b = *c = *d = 0;
-    *a = leaf == 6 ? (1u << 7) | (1u << 10) : 0x906ed;
+    if (leaf==1 && virtualCPU) *c |= 1u<<31;
+    *a = leaf == 6 ? (1u << 7) | (missingEPP ? 0 : (1u << 10)) : 0x906ed;
     return 1;
 }
 
@@ -134,6 +143,8 @@ static int fakeDelay(unsigned micros) {
     assert(micros > 0);
     device.delays++;
     if (device.drift) device.live.classes[2].epp ^= 1;
+    if (device.tableDrift) device.live.steps[1].dwell++;
+    if (device.policyReload) device.reloads++;
     return 0;
 }
 
@@ -248,10 +259,23 @@ int main(int argc, char **argv) {
     FILE *fixture = fopen(argv[1], "rb");
     assert(fixture && fread(&stock, 1, sizeof(stock), fixture) == sizeof(stock));
     assert(fgetc(fixture) == EOF && !fclose(fixture));
+    char basename[64];
+    const char *name=strrchr(argv[1],'/');
+    assert(strlcpy(basename,name?name+1:argv[1],sizeof(basename))<sizeof(basename));
+    char *suffix=strchr(basename,'-');
+    assert(suffix);
+    *suffix=0;
+    model=lookupModel(basename);
+    assert(model && stockValues(&stock,&factory));
+    for (eppIndex=0;eppIndex<16 && strcmp(stock.vars[eppIndex].name,"epp");eppIndex++) {}
+    assert(eppIndex<16);
     // GET returns derived MHz and an idle sentinel on the terminator row.
-    for (int i = 0; i < 7; ++i)
-        stock.steps[i].mhz = i == 6 ? 4800 : stock.steps[i].spec * 100;
-    stock.steps[7].idle[0].duration = 0xfffffffffffffULL;
+    int last=0;
+    while (stock.steps[last].type) {
+        stock.steps[last].mhz=stock.steps[last].type==3 ? 4800 : stock.steps[last].spec*100;
+        last++;
+    }
+    stock.steps[last].idle[0].duration=0xfffffffffffffULL;
     Class tmp = stock.classes[1]; stock.classes[1] = stock.classes[2]; stock.classes[2] = tmp;
 
 #ifdef SHIFT_SWITCH_ONLY
@@ -264,15 +288,27 @@ int main(int argc, char **argv) {
 #if !defined(SHIFT_BOOT_ONLY) && !defined(SHIFT_SWITCH_ONLY)
     reset();
     assert(run("read", NULL) && device.reads == 1 && device.access == O_RDONLY);
-    assert(!strcmp(device.out, "EPP 128 128 0 128 128 128 128 128 1\n"));
+    char expected[128];
+    int e=factory.base;
+    snprintf(expected,sizeof(expected),"EPP %d %d 0 %d %d %d %d %d 1\n",e,e,e,e,e,e,e);
+    assert(!strcmp(device.out,expected));
     unchanged(0);
 
+    // Two boards have 13% in the resource. Exercise the possible fixed-point
+    // GET representation with the simulator asserting SET resubmits exactly 13.
+    if (stock.classes[0].scale[0]==13) {
+        reset();
+        device.live.classes[0].scale[0]=12;
+        Vector normalized=device.live;
+        assert(run("apply","185") && run("restore",NULL));
+        assert(!memcmp(&normalized,&device.live,sizeof(normalized)));
+    }
     for (int n = 0; n <= 255; ++n) {
         reset();
         char number[4];
         snprintf(number, sizeof(number), "%d", n);
         assert(run("apply", number) && device.writes == 1 && device.delays == 1);
-        assert(device.live.vars[3].number == (unsigned)n);
+        assert(device.live.vars[eppIndex].number == (unsigned)n);
         for (int j = 0; j < Count; ++j) assert(device.live.classes[j].epp == n);
         assert(run("apply", number) && device.writes == 1); // already applied
         assert(run("reapply", number) && device.writes==2 && device.delays==2);
@@ -282,8 +318,9 @@ int main(int argc, char **argv) {
     }
 
     reset();
-    assert(run("check", NULL) && strstr(device.out, "TESTED 129 RESTORED 128"));
-    assert(device.firstCommit.vars[3].number == 129);
+    snprintf(expected,sizeof(expected),"TESTED %d RESTORED %d",e+1,e);
+    assert(run("check", NULL) && strstr(device.out,expected));
+    assert(device.firstCommit.vars[eppIndex].number == (unsigned)e+1);
     assert(!memcmp(&device.firstCommit.classes, &stock.classes, sizeof(stock.classes)));
     unchanged(2);
     reset();
@@ -292,6 +329,21 @@ int main(int argc, char **argv) {
     assert(run("check", NULL) && strstr(device.out, "TESTED 254 RESTORED 255"));
     assert(!memcmp(&maximum, &device.live, sizeof(maximum)));
 
+    reset(); device.override=true; assert(!run("apply","12") && !device.opens && strstr(device.err,"override"));
+    reset(); device.tableDrift=true; assert(!run("check",NULL) && device.writes==1 && strstr(device.err,"Restart"));
+    reset(); device.policyReload=true; assert(!run("check",NULL) && device.writes==1 && strstr(device.err,"Restart"));
+    reset(); assert(run("apply","12")); device.reloadDuringRead=device.reads+2;
+    assert(!run("apply","12") && device.writes==1);
+    reset(); wrongBoard=true; assert(!run("apply","12") && !device.opens); wrongBoard=false;
+    reset(); virtualCPU=true; assert(!run("apply","12") && !device.opens); virtualCPU=false;
+    reset(); missingEPP=true; assert(!run("apply","12") && !device.opens); missingEPP=false;
+    const char *unsupported[]={"MacBookPro12,1","MacBookPro17,1","MacBookPro16,10","MacBookAir9,1"};
+    for (unsigned i=0;i<sizeof(unsupported)/sizeof(*unsupported);i++) {
+        reset(); spoofModel=unsupported[i]; assert(!run("apply","12") && !device.opens);
+    }
+    spoofModel=NULL;
+    reset(); device.live.steps[1].dwell++; assert(!run("apply","12") && !device.writes);
+    reset(); device.live.classes[0].scale[0]=50; assert(!run("apply","12") && !device.writes);
     reset(); device.reloadDuringRead=1; assert(!run("read", NULL)); unchanged(0);
     reset(); device.reloadDuringRead=2; assert(!run("reapply", "185")); unchanged(0);
     reset(); assert(!run("reapply","256") && !device.opens); unchanged(0);

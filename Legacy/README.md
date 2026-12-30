@@ -1,0 +1,39 @@
+# ShiftControl Legacy
+
+This standalone menu bar monitor is intended for Intel MacBook Pros that cannot run the SwiftUI app, including the 32-bit Core Duo generation. It uses Cocoa and IOKit and runs as an ordinary user. It never writes CPU preferences, installs services or calls the ShiftControl helper.
+
+## Classic for Leopard and Snow Leopard
+
+**ShiftControl Classic.app** is an experimental, unsigned menu bar monitor for the earliest Intel MacBook Pros, including the 2006 Core Duo. Extract the Classic ZIP on the Mac and double-click the app. No compiler is needed. It uses [Apple’s system Python](https://www.bx.psu.edu/~nate/doc/macosx_python_matrix.html) and the [PyObjC Cocoa bridge](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/RubyPythonCocoa/Articles/RubyPythonMacOSX.html) included with [OS X 10.5 and 10.6](https://stackoverflow.com/questions/1653153/install-pyobjc-on-python-2-6-on-os-x-10-5).
+
+Click the CPU percentage to see the Mac and CPU model, temperature when available and power source. CPU load and temperature update every two seconds. Power refreshes every 20 seconds. Classic has no EPP or frequency reading. Quit from the menu. Tiger 10.4 is outside this target.
+
+To reproduce the bundle from source, run `./Legacy/build-classic.sh` from the repository root. For a terminal-only sample on Leopard or Snow Leopard, run `/usr/bin/python -E Legacy/Classic.py --sample`. Newer Macs without Apple's Python 2 and PyObjC should use the native build.
+
+**Classic verification** covered the packaged script's terminal sample using Python 3.9 on Ventura, including live CPU load, model, TCXC temperature and battery source. Simulated tests checked CPU tick changes, the read-only SMC requests and fallback to a proximity sensor. The ZIP preserved the executable permission. Python 2, the PyObjC menu and launching on 10.5 or 10.6 remain unverified.
+
+## Build and run the native Legacy app
+
+Use an Intel Mac with Xcode and its command-line tools for that OS. From the repository root, run `./Legacy/build.sh`, then open the app at the path printed by the script. Click the **CPU** percentage to see readings or quit. The app samples every two seconds.
+
+```sh
+./Legacy/build.sh
+./Legacy/test.sh
+```
+
+The test command rebuilds, runs synthetic checks, then prints a one-second sample without starting the menu. To sample again on a 64-bit build, run `"Build/legacy-x86_64/ShiftControl Legacy.app/Contents/MacOS/ShiftControlLegacy" --sample`.
+
+The script selects the architecture reported by `uname -m`. On a Core Duo use `ARCH=i386 ./Legacy/build.sh` with an Xcode release that includes 32-bit Intel libraries. The result is in `Build/legacy-i386/`. The source targets Mac OS X 10.5 and later. The default minimum is 10.6, or 10.5 on a Leopard build machine.
+
+## Interpreting the menu
+
+- CPU load is the overall busy fraction between two Mach CPU tick samples. The power source comes from the internal battery's [IOKit description](https://developer.apple.com/documentation/iokit/1523867-iopsgetpowersourcedescription).
+- The EPP line checks [Intel CPUID leaf 6, EAX bits 7 and 10](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=462). It shows hardware capability only. The monitor cannot report or change the current policy.
+- Temperature uses read-only AppleSMC requests for two-byte `sp78` readings. The menu names the [sensor](https://github.com/acidanthera/VirtualSMC/blob/master/Docs/iStat.txt) used. `TCXC` and `TC0D` take priority. **CPU proximity** (`TC0P`) measures near the CPU and can be cooler than the die.
+- Active speed requires a 64-bit build, a reference clock and complete per-thread counters from the private IOReport interface. The GHz printed in a CPU model name is a specification. Missing sensors or invalid samples show as unavailable.
+
+## Native verification
+
+The 64-bit app was built and ad-hoc signed with Xcode 15.2 on a MacBookPro16,1 running Ventura 13.7.8 (22H730), with a 10.6 deployment target. Signature verification, synthetic tests and the terminal sample passed. An ordinary, unsandboxed terminal sample reported CPU load, model, EPP capability, battery power, TCXC temperature and active speed. In the restricted test sandbox, the two optional sensors correctly displayed as unavailable.
+
+Both the monitor and test suite compiled to i386 object files targeting 10.5 with the modern SDK. The available SDK cannot link a 32-bit app. Older SDKs, actual 32-bit execution, menu interactions, sleep and earlier Mac models remain unverified.

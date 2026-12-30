@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-// Intel XCPM version 2 as used on MacBookPro16,1 / macOS 13.7.8 (22H730).
+// Intel XCPM version 2 for supported Intel Macs.
 // Byte-packed on x86_64. This is a private, build-specific interface.
 #pragma pack(push,1)
 typedef struct { uint64_t duration; uint8_t next, scale; } Idle;
@@ -18,10 +18,10 @@ _Static_assert(offsetof(Vector,classes)==5764 && offsetof(Class,epp)==82 && offs
 enum { Count=7 };
 typedef struct { uint8_t base, qos[Count]; } Values;
 _Static_assert(sizeof(Values)==8, "Unexpected padding");
-// The three stock vectors for Mac-E1008331FDC96864 agree on these names and EPPs.
+// Apple's supported Intel MacBook Pro profiles share these workload names.
 // Compare by name because GET returns kernel order rather than resource order.
 static const char *names[Count]={"BACKGROUND","REALTIME_SHORT","KERNEL","THRU_TIER2","THRU_TIER3","THRU_TIER4","THRU_TIER5"};
-static const Values factory={128,{128,0,128,128,128,128,128}};
+
 static int classIndex(const char *name) {
     for (int i=0;i<Count;i++) if (!strncmp(name,names[i],16)) return i;
     return -1;
@@ -30,7 +30,7 @@ static inline Values uniform(uint8_t n) {
     Values v; memset(&v,n,sizeof(v)); return v;
 }
 static bool equalValues(Values a, Values b) { return !memcmp(&a,&b,sizeof(a)); }
-static bool parseNumber(const char *s, uint8_t *out) {
+static inline bool parseNumber(const char *s, uint8_t *out) {
     if (!s || !*s) return false;
     int x=0;
     for (int i=0;s[i];i++) {
@@ -41,15 +41,16 @@ static bool parseNumber(const char *s, uint8_t *out) {
     *out=(uint8_t)x;
     return true;
 }
-static const char *inspect(const Vector *v, Values *values) {
+static inline const char *inspect(const Vector *v, Values *values) {
     if (v->version!=2) return "Unsupported power profile version.";
-    const uint32_t a[7]={13,20,25,31,36,41,100}, b[7]={13,20,26,32,38,44,100};
-    const uint32_t *spec=v->steps[2].spec==a[2]?a:b;
-    const uint64_t dwell[7]={1000,2500,3500,4500,5500,6500,10000};
-    for (int i=0;i<7;i++) {
+    int count=0;
+    while (count<32 && v->steps[count].type) count++;
+    if (count!=5 && count!=6 && count!=7 && count!=11) return "Unknown frequency step count.";
+    for (int i=0;i<count;i++) {
         const Step *s=&v->steps[i];
-        if (s->type!=(i==6?3u:1u) || s->spec!=spec[i] || s->dwell!=dwell[i])
-            return "The current frequency table does not match this Mac’s stock profiles.";
+        if (s->type!=(i==count-1?3u:1u) || (i==count-1 && s->spec!=100) ||
+            !s->spec || (i && s->spec<=v->steps[i-1].spec) || s->dwell<700 || s->dwell>100000)
+            return "Unexpected CPU frequency table.";
         bool end=false;
         for (int k=0;k<16;k++) {
             Idle entry=s->idle[k];
@@ -58,17 +59,18 @@ static const char *inspect(const Vector *v, Values *values) {
         }
         if (!end) return "Incomplete idle profile.";
     }
-    if (v->steps[7].type) return "Unexpected number of frequency steps.";
+    for (int i=count;i<32;i++) if (v->steps[i].type) return "Unexpected extra frequency step.";
     unsigned seen=0;
     for (int i=0;i<16;i++) {
         const Class *c=&v->classes[i];
         if (!c->name[0]) continue;
         int idx=classIndex(c->name);
-        if (idx<0 || (seen & (1u<<idx)) || c->lo>c->hi || c->hi>=7)
+        if (idx<0 || (seen & (1u<<idx)) || c->lo>c->hi || c->hi>=count)
             return "Unexpected workload table.";
         for (int j=c->lo;j<=c->hi;j++) {
-            // Conversion through XCPM's 128-based fixed-point format must be exact.
-            if (c->scale[j]%25 || c->scale[j]>200 || !c->scale[j])
+            // The board profile must independently confirm every active scale.
+            uint16_t scale=c->scale[j];
+            if (scale!=13 && scale!=12 && scale!=800 && (!scale || scale%25 || scale>200))
                 return "This policy cannot be safely round-tripped.";
         }
         seen|=1u<<idx;
@@ -87,13 +89,18 @@ static const char *inspect(const Vector *v, Values *values) {
             epp=true; values->base=(uint8_t)p->number;
         }
     }
-    return (hwp && epp) ? NULL : "Ventura did not report an active Speed Shift policy.";
+    return (hwp && epp) ? NULL : "macOS did not report an active Speed Shift policy.";
 }
-static Vector request(const Vector *live, Values target) {
+static inline Vector request(const Vector *live, Values target) {
     Vector out=*live;
     for (int i=0;i<16;i++) {
         int idx=classIndex(out.classes[i].name);
-        if (idx>=0) out.classes[i].epp=target.qos[idx];
+        if (idx<0) continue;
+        out.classes[i].epp=target.qos[idx];
+        // Some boards use 13%. XCPM may export floor(16*100/128)=12.
+        // Only a matching 13% Apple resource permits this representation.
+        for (int j=out.classes[i].lo;j<=out.classes[i].hi;j++)
+            if (out.classes[i].scale[j]==12) out.classes[i].scale[j]=13;
     }
     // GET includes informational and unrelated variables. Never replay those setters.
     memset(out.vars,0,sizeof(out.vars));
@@ -101,11 +108,15 @@ static Vector request(const Vector *live, Values target) {
     out.vars[0].number=target.base;
     return out;
 }
-static bool matches(const Vector *before, const Vector *after, Values wanted) {
+static inline bool matches(const Vector *before, const Vector *after, Values wanted) {
     Values actual={0};
     if (inspect(after,&actual) || !equalValues(actual,wanted)) return false;
-    Vector a=request(before,wanted), b=request(after,wanted);
-    if (memcmp(&a,&b,sizeof(a))) return false;
+    Vector expected=*before;
+    for (int i=0;i<16;i++) {
+        int idx=classIndex(expected.classes[i].name);
+        if (idx>=0) expected.classes[i].epp=wanted.qos[idx];
+    }
+    if (memcmp(&expected,after,offsetof(Vector,vars))) return false;
     // Confirm unrelated values such as perf-bias and thermal limits also survived.
     for (int i=0;i<16;i++) {
         if (!strncmp(before->vars[i].name,"epp",16)) continue;

@@ -1,24 +1,32 @@
 import Foundation
 import Darwin
+
 @main struct LiveSensors {
     static func main() {
-        let clock=IntelFrequency()
-        let temp=CPUTemperature()
-        let limit=Int(CommandLine.arguments.dropFirst().first ?? "10") ?? 10
-        _=clock.readGHz()
-        var valid=0
+        guard let limit = Int(CommandLine.arguments.dropFirst().first ?? "10"), limit > 0 else {
+            print("Usage: LiveSensors [positive sample count]")
+            exit(2)
+        }
+        let clock = IntelFrequency()
+        let temp = CPUTemperature()
+        _ = clock.readGHz()
+        var clocks = 0, temperatures = 0
         for i in 1...limit {
-            usleep(1000000)
-            let f=clock.readGHz(), t=temp.read()
-            var lpm:Int32 = -1
-            var size=4
-            sysctlbyname("machdep.xcpm.lpm_enabled",&lpm,&size,nil,0)
-            if let f, let t {
-                print(String(format:"%2d   %5.3f GHz   %4.1f °C   Low power %d",i,f,t,lpm))
-                valid+=1
-            } else { print("Sensor unavailable") }
+            usleep(1_000_000)
+            let f = clock.readGHz(), t = temp.read()
+            var lpm: Int32 = -1
+            var size = MemoryLayout.size(ofValue: lpm)
+            let known = sysctlbyname("machdep.xcpm.lpm_enabled", &lpm, &size, nil, 0) == 0 &&
+                        size == 4 && (0...1).contains(lpm)
+            let frequency = f.map { String(format: "%.3f GHz", $0) } ?? "frequency unavailable"
+            let temperature = t.map { String(format: "%.1f °C", $0) } ?? "temperature unavailable"
+            let source = temp.keys.isEmpty ? "no CPU key" : temp.keys.joined(separator: ",")
+            print("\(i)   \(frequency) (\(clock.threadCount) threads)   \(temperature) (\(source))   Low power \(known ? String(lpm) : "unavailable")")
+            if f != nil { clocks += 1 }
+            if t != nil { temperatures += 1 }
             fflush(stdout)
         }
-        exit(valid>0 ? 0:1)
+        print("Frequency \(clocks)/\(limit), temperature \(temperatures)/\(limit)")
+        exit(clocks > 0 && temperatures > 0 ? 0 : 1)
     }
 }

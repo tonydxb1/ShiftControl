@@ -1,5 +1,26 @@
 import SwiftUI
 
+// SwiftUI continuous hover requires Ventura. An in-view tracking area also
+// provides the x coordinate on Big Sur and Monterey, without global event hooks.
+private struct ChartPointer: NSViewRepresentable {
+    let update: (CGFloat?) -> Void
+    final class TrackingView: NSView {
+        var update: ((CGFloat?) -> Void)?
+        override func mouseMoved(with event: NSEvent) {
+            update?(convert(event.locationInWindow, from: nil).x)
+        }
+        override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+        override func mouseExited(with event: NSEvent) { update?(nil) }
+    }
+    func makeNSView(context: Context) -> TrackingView {
+        let view = TrackingView()
+        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow],
+                                            owner: view, userInfo: nil))
+        return view
+    }
+    func updateNSView(_ view: TrackingView, context: Context) { view.update = update }
+}
+
 struct Trend: View {
     let metric: Metric
     let history: History
@@ -14,6 +35,11 @@ struct Trend: View {
     }
 
     private var context: String {
+        if !SystemInfo.intelMacBookPro { return "Intel MacBook Pro required" }
+        if history.mean(metric) == nil {
+            if history.samples.count < 2 { return "Sampling…" }
+            return metric == .frequency ? "CPU counters unavailable" : "CPU sensor unavailable"
+        }
         if let event = history.visibleEvents.last {
             if let (prior, next) = history.comparison(metric) {
                 return "\(event.title)  ·  \(metric.format(prior)) → \(metric.format(next)) \(metric.unit)"
@@ -21,13 +47,13 @@ struct Trend: View {
             return "\(event.title)  ·  \(max(0, Int(history.now - event.time)))s ago"
         }
         if let avg = history.mean(metric) { return "Avg \(metric.format(avg)) \(metric.unit)" }
-        return history.samples.count < 2 ? "Sampling…" : "Sensor unavailable"
+        return "—"
     }
 
     private var tip: String {
         let source = metric == .frequency
-            ? "Average active clock across all logical processors over the last second, measured using Intel hardware counters."
-            : "Intel CPU PECI sensor (TCXC) in degrees Celsius."
+            ? "Active-time average across CPU threads reporting Intel APERF and MPERF counters."
+            : "AppleSMC CPU temperature in °C. Uses the package or die sensor when available, otherwise the hottest reported CPU core."
         return source + " Hover over the chart to inspect a reading. The dashed line marks a setting change. The arrow compares up to 10 seconds of samples before and after the last change."
     }
 
@@ -75,7 +101,7 @@ struct Trend: View {
         }
     }
 
-    private func draw(_ ctx: inout GraphicsContext, _ scale: Scale) {
+    private func traces(_ scale: Scale) -> some View {
         let rect = scale.rect
         var grid = Path()
         for y in [rect.minY, rect.midY, rect.maxY] {
@@ -87,9 +113,6 @@ struct Trend: View {
             grid.move(to: CGPoint(x: x, y: rect.minY))
             grid.addLine(to: CGPoint(x: x, y: rect.maxY))
         }
-        ctx.stroke(grid, with: .color(Paint.muted.opacity(0.35)),
-                   style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [0.4, 3.6]))
-
         func dot(_ p: CGPoint, _ radius: CGFloat) -> Path {
             Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2))
         }
@@ -99,29 +122,27 @@ struct Trend: View {
         var last: CGPoint?
         var previousTime: TimeInterval?
         var cursor: CGPoint?
+        var strokes = Path(), areas = Path(), singles = Path()
 
-        func finishSegment(_ context: inout GraphicsContext) {
+        func finishSegment() {
             guard let start, let last else { return }
             if start == last {
-                context.fill(dot(start, 1.6), with: .color(color))
+                singles.addPath(dot(start, 1.6))
                 return
             }
+            strokes.addPath(line)
             var fill = line
             fill.addLine(to: CGPoint(x: last.x, y: rect.maxY))
             fill.addLine(to: CGPoint(x: start.x, y: rect.maxY))
             fill.closeSubpath()
-            let ramp = Gradient(colors: [color.opacity(0.26), color.opacity(0.015)])
-            context.fill(fill, with: .linearGradient(ramp, startPoint: CGPoint(x: 0, y: rect.minY),
-                                                     endPoint: CGPoint(x: 0, y: rect.maxY)))
-            context.stroke(line, with: .color(color),
-                           style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round))
+            areas.addPath(fill)
         }
 
         // A missing sensor reading or a missed poll breaks the trace.
         for sample in history.samples {
             let value = metric.value(sample)
             if value == nil || sample.time - (previousTime ?? sample.time) > 1.5 {
-                finishSegment(&ctx)
+                finishSegment()
                 line = Path()
                 start = nil
                 last = nil
@@ -138,29 +159,35 @@ struct Trend: View {
             previousTime = sample.time
             if hoveredTime == sample.time { cursor = point }
         }
-        finishSegment(&ctx)
+        finishSegment()
 
+        var markers = Path(), dots = Path()
         for event in history.visibleEvents {
             let x = scale.x(event.time)
             let top = CGPoint(x: x, y: rect.minY)
-            var marker = Path()
-            marker.move(to: top)
-            marker.addLine(to: CGPoint(x: x, y: rect.maxY))
-            ctx.stroke(marker, with: .color(Paint.ink.opacity(0.72)),
-                       style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            ctx.fill(dot(top, 2.4), with: .color(Paint.ink))
+            markers.move(to: top)
+            markers.addLine(to: CGPoint(x: x, y: rect.maxY))
+            dots.addPath(dot(top, 2.4))
         }
-        if let last {
-            ctx.fill(dot(last, 6), with: .color(color.opacity(0.17)))
-            ctx.fill(dot(last, 2.9), with: .color(color))
-        }
-        if let cursor {
-            var rule = Path()
-            rule.move(to: CGPoint(x: cursor.x, y: rect.minY))
-            rule.addLine(to: CGPoint(x: cursor.x, y: rect.maxY))
-            ctx.stroke(rule, with: .color(color.opacity(0.6)), lineWidth: 1)
-            ctx.fill(dot(cursor, 3.7), with: .color(Paint.ink))
-            ctx.fill(dot(cursor, 2.4), with: .color(color))
+        return ZStack {
+            grid.stroke(Paint.muted.opacity(0.35), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [0.4, 3.6]))
+            areas.fill(LinearGradient(colors: [color.opacity(0.26), color.opacity(0.015)], startPoint: .top, endPoint: .bottom))
+            strokes.stroke(color, style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round))
+            singles.fill(color)
+            markers.stroke(Paint.ink.opacity(0.72), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            dots.fill(Paint.ink)
+            if let last {
+                dot(last, 6).fill(color.opacity(0.17))
+                dot(last, 2.9).fill(color)
+            }
+            if let cursor {
+                Path { rule in
+                    rule.move(to: CGPoint(x: cursor.x, y: rect.minY))
+                    rule.addLine(to: CGPoint(x: cursor.x, y: rect.maxY))
+                }.stroke(color.opacity(0.6), lineWidth: 1)
+                dot(cursor, 3.7).fill(Paint.ink)
+                dot(cursor, 2.4).fill(color)
+            }
         }
     }
 
@@ -181,20 +208,19 @@ struct Trend: View {
             GeometryReader { proxy in
                 let rect = CGRect(origin: .zero, size: proxy.size).insetBy(dx: 6, dy: 6)
                 let scale = Scale(rect: rect, now: history.now, span: history.span, range: limits)
-                Canvas { ctx, _ in draw(&ctx, scale) }
-                    .contentShape(Rectangle())
-                    .onContinuousHover { phase in
-                        guard case let .active(location) = phase else {
+                traces(scale)
+                    .overlay(ChartPointer { x in
+                        guard let x else {
                             hoveredTime = nil
                             return
                         }
-                        let time = scale.time(at: location.x)
+                        let time = scale.time(at: x)
                         let nearest = history.samples.min { abs($0.time - time) < abs($1.time - time) }
                         let hit = nearest.flatMap { sample in
                             abs(sample.time - time) <= 0.6 && metric.value(sample) != nil ? sample.time : nil
                         }
                         if hoveredTime != hit { hoveredTime = hit }
-                    }
+                    })
             }
         }
         .frame(height: 68)

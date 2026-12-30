@@ -3,8 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p Build
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
-flags=(-target x86_64-apple-macos13 -O2 -Wall -Wextra -Werror -fstack-protector-strong -DSHIFT_STARTUP)
-xcrun clang "${flags[@]}" -DSHIFT_BOOT_ONLY Helper/Control.c -o Build/ShiftRestore
+flags=(-target x86_64-apple-macos11 -O2 -Wall -Wextra -Werror -fstack-protector-strong -DSHIFT_STARTUP)
+xcrun clang "${flags[@]}" -c App/Capability.c -o Build/Capability.o
+xcrun clang "${flags[@]}" -DSHIFT_BOOT_ONLY Helper/Control.c -framework IOKit -framework CoreFoundation -o Build/ShiftRestore
 /usr/bin/codesign -fs - -o runtime Build/ShiftRestore
 {
     echo 'static const unsigned char restoreImage[] = {'

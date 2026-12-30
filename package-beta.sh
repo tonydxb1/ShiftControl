@@ -1,0 +1,92 @@
+#!/bin/bash
+# Package the three locally built apps. No upload, install or network requests.
+set -euo pipefail
+export LC_ALL=C
+cd "$(dirname "$0")"
+mkdir -p Build
+work="$(mktemp -d Build/IntelBeta.XXXXXXXX)"
+main=ShiftControl-1.9-beta-Intel
+legacy=ShiftControl-Legacy-Intel64
+classic=ShiftControl-Classic-CoreDuo
+for name in "$main" "$legacy" "$classic"; do
+    mkdir "$work/$name"
+    cp LICENSE "$work/$name/LICENSE.txt"
+done
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/ShiftControl.app/Contents/Info.plist)" = "1.9"
+test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' 'Build/legacy-x86_64/ShiftControl Legacy.app/Contents/Info.plist')" = "10.6"
+ditto --noextattr --norsrc Build/ShiftControl.app "$work/$main/ShiftControl.app"
+ditto --noextattr --norsrc "Build/legacy-x86_64/ShiftControl Legacy.app" "$work/$legacy/ShiftControl Legacy.app"
+ditto --noextattr --norsrc "Build/legacy-classic/ShiftControl Classic.app" "$work/$classic/ShiftControl Classic.app"
+cp "Tests/Check Compatibility.command" "$work/$main/"
+cat > "$work/$main/Read Me.txt" <<'MAIN'
+SHIFTCONTROL 1.9 BETA  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
+
+First, open Check Compatibility.command beside the app. It prints a local
+report without an administrator prompt. Nothing is changed or uploaded.
+If the Terminal window closes, open Terminal in this folder and run
+
+    ./ShiftControl.app/Contents/MacOS/ShiftControl --compatibility
+
+The main app is locally signed and has no Apple notarization. macOS may
+block it. Keep security protections enabled. Only use builds you trust.
+
+Quit any running copy before opening this beta. Keep the original app.
+The two versions share preferences and system services. Leave automatic
+switching and boot restore alone during a read-only test.
+
+Open ShiftControl.app. On candidate hardware, Read EPP asks for administrator
+approval and checks the live macOS CPU policy. If it fails, stop and save
+the displayed reason. Other controls can change power settings or install
+services. No change is necessary to report compatibility.
+
+Only one configuration has passed a live EPP write and restore with this
+beta, the i9-9880H MacBookPro16,1 on Ventura 13.7.8 build 22H730. Other
+profiles have been simulated. Older CPUs without hardware EPP can monitor
+load and available sensors. Active macOS overrides disable EPP changes.
+
+For feedback, review the printed report and note what happened when you
+opened the app. Omit serial numbers, full system reports and passwords.
+MAIN
+cat > "$work/$legacy/Read Me.txt" <<'LEGACY'
+SHIFTCONTROL LEGACY  •  64-BIT INTEL  •  MAC OS X 10.6 OR LATER
+
+Open ShiftControl Legacy.app. Click the CPU percentage in the menu bar
+to see power and available CPU readings, or to quit. This experimental
+monitor cannot change EPP or install services. No Xcode is required.
+A proximity reading measures the area near the CPU. Missing counters or
+sensors appear as unavailable. Frequency needs a compatible IOReport source.
+
+The app is locally signed and has no Apple notarization. It has been sampled
+on Ventura. Its deployment target is 10.6. Earlier OS versions and computers
+need real-world testing. To print a local sample in Terminal, run
+
+    "./ShiftControl Legacy.app/Contents/MacOS/ShiftControlLegacy" --sample
+LEGACY
+cat > "$work/$classic/Read Me.txt" <<'CLASSIC'
+SHIFTCONTROL CLASSIC  •  EARLY INTEL MACS  •  MAC OS X 10.5 AND 10.6
+
+Open ShiftControl Classic.app. Click the CPU percentage in the menu bar
+for processor details, temperature when available, power source and Quit.
+No EPP controls, frequency reading, administrator access or services.
+
+This unsigned experimental app uses the system Python 2 and PyObjC that
+shipped with Leopard and Snow Leopard. It includes no Python runtime.
+The sample logic was tested on a modern Mac. The original Python 2 menu
+and a real 32-bit Mac have not been tested. In Terminal, run
+
+    "./ShiftControl Classic.app/Contents/MacOS/ShiftControlClassic" --sample
+CLASSIC
+mkdir "$work/verified"
+for name in "$main" "$legacy" "$classic"; do
+    ditto -c -k --norsrc --noextattr --keepParent "$work/$name" "$work/$name.zip"
+    ditto -x -k "$work/$name.zip" "$work/verified"
+    diff -qr "$work/$name" "$work/verified/$name"
+done
+cd "$work"
+codesign --verify --deep --strict "verified/$main/ShiftControl.app"
+codesign --verify --deep --strict "verified/$legacy/ShiftControl Legacy.app"
+test -x "verified/$main/Check Compatibility.command"
+test -x "verified/$classic/ShiftControl Classic.app/Contents/MacOS/ShiftControlClassic"
+shasum -a 256 ./*.zip > SHA256SUMS
+shasum -a 256 -c SHA256SUMS
+printf 'Verified test packages in %s\n' "$work"

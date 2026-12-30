@@ -11,12 +11,12 @@ extension PresetKind {
 }
 
 struct PresetEditor: View {
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.presentationMode) private var presentation
     @ObservedObject var model: Dashboard
     @State private var draft: [String:String]
     @State private var assignments: PowerAssignments
     @State private var error: String?
-    @FocusState private var focus: PresetKind?
+    @State private var focus: PresetKind?
 
     init(model: Dashboard) {
         self.model=model
@@ -36,7 +36,7 @@ struct PresetEditor: View {
             Text(kind.title).font(.system(size:13,weight:.medium)).frame(width:87,alignment:.leading)
             if let n {
                 Slider(value:Binding(get:{ Double(parseEPP(draft[kind.rawValue] ?? "") ?? n) },set:{ value in
-                    focus=nil
+                    if focus != nil { NSApp.keyWindow?.makeFirstResponder(nil) }
                     error=nil
                     draft[kind.rawValue]=String(Int(value.rounded()))
                 }),in:0...255)
@@ -48,12 +48,14 @@ struct PresetEditor: View {
                     .foregroundColor(Paint.orange).frame(maxWidth:.infinity,alignment:.trailing)
             }
             TextField("EPP",text:Binding(get:{ draft[kind.rawValue] ?? "" },
-                                         set:{ draft[kind.rawValue]=$0; error=nil }))
-                .textFieldStyle(.plain)
+                                         set:{ draft[kind.rawValue]=$0; error=nil }),
+                      onEditingChanged:{ editing in
+                          if editing { focus=kind } else if focus==kind { focus=nil }
+                      })
+                .textFieldStyle(PlainTextFieldStyle())
                 .font(.system(size:17,weight:.semibold,design:.rounded).monospacedDigit())
                 .multilineTextAlignment(.center)
                 .foregroundColor(n != nil ? Paint.ink : Paint.orange)
-                .focused($focus,equals:kind)
                 .frame(width:65,height:32)
                 .background(RoundedRectangle(cornerRadius:8).fill(Color.black.opacity(0.25)))
                 .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(border,lineWidth:1))
@@ -66,7 +68,7 @@ struct PresetEditor: View {
         guard !model.busy,let values=validPresets else { return }
         error=nil
         model.saveConfiguration(values,assignments:assignments) { message in
-            if let message { error=message } else { dismiss() }
+            if let message { error=message } else { presentation.wrappedValue.dismiss() }
         }
     }
 
@@ -79,14 +81,14 @@ struct PresetEditor: View {
                 Text(label).font(.system(size:13,weight:.medium))
                 Spacer()
                 if let kind=assignments[source],let value=parseEPP(draft[kind.rawValue] ?? "") {
-                    Text("EPP \(value)").monospacedDigit().foregroundColor(Paint.mint)
+                    Text("EPP \(value)").font(.body.monospacedDigit()).foregroundColor(Paint.mint)
                 }
             }
             HStack(spacing:4) {
                 ForEach([PresetKind?.none] + PresetKind.allCases.map { Optional($0) },id:\.self) { kind in
                     let selected=assignments[source]==kind
                     Button {
-                        focus=nil
+                        NSApp.keyWindow?.makeFirstResponder(nil)
                         error=nil
                         assignments[source]=kind
                     } label: {
@@ -122,14 +124,14 @@ struct PresetEditor: View {
                 Text("Edit EPP presets").font(.system(size:20,weight:.semibold))
                 Spacer()
                 Button {
-                    focus=nil
+                    NSApp.keyWindow?.makeFirstResponder(nil)
                     error=nil
                     draft=EPPPresets.defaults.fields
                 } label: {
                     Label("Reset values",systemImage:"arrow.counterclockwise")
                         .font(.system(size:12,weight:.medium)).padding(.horizontal,11).frame(height:28).contentShape(Rectangle())
                 }.buttonStyle(InsetButton(radius:14))
-                    .help("Fill in 0, 128 and 255. Choose Save to keep them.")
+                    .help("Restore the three preset shortcuts to their initial values. Choose Save to keep them.")
             }
             Text("Set each target from 0 to 255. Lower values favor performance. Higher values favor efficiency.")
                 .font(.system(size:13)).lineSpacing(2).foregroundColor(Paint.muted)
@@ -159,7 +161,7 @@ struct PresetEditor: View {
                 .frame(maxWidth:.infinity,minHeight:42,alignment:.leading).padding(.top,8)
             HStack(spacing:10) {
                 Spacer()
-                Button { dismiss() } label: {
+                Button { presentation.wrappedValue.dismiss() } label: {
                     Text("Cancel").frame(width:90,height:34).contentShape(Rectangle())
                 }.buttonStyle(InsetButton(radius:17)).keyboardShortcut(.cancelAction)
                 Button(action:save) {
@@ -168,7 +170,14 @@ struct PresetEditor: View {
                     .disabled(validPresets==nil)
             }.font(.system(size:13,weight:.medium)).padding(.top,12)
         }.padding(24).frame(width:492).background(Paint.base).foregroundColor(Paint.ink)
-            .disabled(model.busy).interactiveDismissDisabled(model.busy)
-            .tint(Paint.mint).preferredColorScheme(.dark)
+            .disabled(model.busy).protectedDuringSave(model.busy)
+            .accentColor(Paint.mint).preferredColorScheme(.dark)
+    }
+}
+
+private extension View {
+    @ViewBuilder func protectedDuringSave(_ busy:Bool) -> some View {
+        if #available(macOS 12,*) { interactiveDismissDisabled(busy) }
+        else { self }
     }
 }

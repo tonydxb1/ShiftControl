@@ -74,6 +74,10 @@ static bool updateSwitch(SwitchState *last) {
     bool resumed=last->wake!=wake;
     bool starting=last->source==NO_SOURCE;
     int revision=target.kind ? currentRevision() : 0;
+    if (switchUnsafe) {
+        if (!statusMatches(false,source,target,0)) (void)publishStatus(false,source,target,0);
+        return false;
+    }
     if (target.kind && revision<=0) {
         // A missing counter cannot disprove a manual override on the same
         // source. A known transition does end the previous assignment.
@@ -118,7 +122,6 @@ static bool updateSwitch(SwitchState *last) {
         if (!loadProfile(&current)) {close(startup);return pendingSwitch(last);}
     }
     switchRevision=0;
-    switchUnsafe=false;
     sigset_t original;
     int result=1;
     if (!sigprocmask(SIG_SETMASK,NULL,&original)) {
@@ -126,6 +129,7 @@ static bool updateSwitch(SwitchState *last) {
         if (sigprocmask(SIG_SETMASK,&original,NULL)) _exit(1);
     }
     if (startup>=0) close(startup);
+    if (switchUnsafe) return failedSwitch(last,now);
     if (!matchingSupply()) {last->source=NO_SOURCE;return false;}
     if (result || switchRevision<=0 || switchRevision!=currentRevision()) return failedSwitch(last,now);
 

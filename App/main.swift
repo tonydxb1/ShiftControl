@@ -16,8 +16,10 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
         menu.setSubmenu(main,for:appItem)
         main.addItem(withTitle:"About ShiftControl",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
         main.addItem(.separator())
-        main.addItem(withTitle:"Edit Presets…",action:#selector(editPresets),keyEquivalent:",").target=self
-        main.addItem(.separator())
+        if SystemInfo.supported {
+            main.addItem(withTitle:"Edit Presets…",action:#selector(editPresets),keyEquivalent:",").target=self
+            main.addItem(.separator())
+        }
         main.addItem(withTitle:"Hide ShiftControl",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
         main.addItem(withTitle:"Quit ShiftControl",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let edit=NSMenu(title:"Edit")
@@ -128,6 +130,10 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
         if model.busy { NSSound.beep(); return .terminateCancel }
         return .terminateNow
     }
+}
+if CommandLine.arguments.dropFirst().first=="--compatibility" {
+    CompatibilityReport.printReport()
+    exit(0)
 }
 let app=NSApplication.shared
 let delegate=Delegate()
