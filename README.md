@@ -12,10 +12,19 @@
   <a href="docs/guide.md">User guide</a>
 </p>
 
-> [!NOTE]
-> **Testing an Intel MacBook Pro?** [Download ShiftControl 1.9 beta](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) and try the read-only compatibility check. It requires no administrator password and uploads nothing. [Report a success or problem](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml) · [See the model matrix](https://github.com/tonydxb1/ShiftControl/blob/v1.9-beta/docs/compatibility.md)
->
-> The beta checks 14 model identifiers for possible Speed Shift support. Only the i9 configuration below has passed a live write and restore. Experimental read-only builds are available for older Intel MacBook Pros.
+## Test ShiftControl 1.9 beta on an Intel MacBook Pro
+
+| macOS on your Intel MacBook Pro | Download one ZIP | First test |
+| --- | --- | --- |
+| **11 Big Sur or newer** | [**ShiftControl 1.9 beta · build 14**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-1.9-beta-14-Intel.zip) | Run **Check Compatibility.command**. Then try the dashboard and menu bar. |
+| **10.5 Leopard through 10.15 Catalina** | [**Legacy · build 5**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-5-Intel.zip) | Open the native monitor and click the CPU percentage. The same app covers 32-bit Core Duo and 64-bit Intel. |
+| **10.5 or 10.6 only, if Legacy won’t start** | [**Classic · build 5**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Classic-5-CoreDuo.zip) | Try the fallback monitor. It needs Apple’s system Python 2 and PyObjC. |
+
+[Testing instructions and release notes](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml) · [Model compatibility](https://github.com/tonydxb1/ShiftControl/blob/v1.9-beta/docs/compatibility.md)
+
+The basic check requires no administrator password, changes no power settings and uploads nothing. Only build 14 offers Speed Shift controls in this beta. Legacy and Classic are read-only monitors. The builds are experimental and have no Apple notarization. Physical testing is still needed on other models.
+
+## Stable release 1.8
 
 > [!IMPORTANT]
 > **Stable 1.8 requirements** — ShiftControl 1.8 requires a `MacBookPro16,1` with an Intel Core i9-9880H and macOS Ventura 13.7.8 **build 22H730**. The CPU controls check this configuration before making changes. Other Intel models, other OS builds and Apple silicon are unsupported in 1.8.

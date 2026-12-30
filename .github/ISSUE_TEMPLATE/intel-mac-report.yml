@@ -14,9 +14,11 @@ body:
     attributes:
       label: Which build did you try?
       options:
-        - ShiftControl 1.9 beta (build 12)
-        - Legacy (Intel 64-bit)
-        - Classic (Core Duo)
+        - ShiftControl 1.9 beta (build 14)
+        - Legacy build 5 (Intel 32-bit and 64-bit)
+        - Classic build 5 (system Python)
+        - Earlier ShiftControl beta (build 12 or 13)
+        - Earlier Legacy or Classic (include the build below)
         - Built from source (include the commit below)
     validations:
       required: true
@@ -37,7 +39,7 @@ body:
     id: compatibility
     attributes:
       label: Compatibility report or Mac details
-      description: Paste the output of Check Compatibility.command. If unavailable, enter the model identifier, processor and macOS version with build number, as far as you know them.
+      description: For build 14, paste the reviewed output of Check Compatibility.command. For Legacy, Classic or a blocked launch, enter the Mac model, CPU and macOS version with build number if known.
       placeholder: "MacBookPro16,1 · Core i9-9880H · macOS 13.7.8 (22H730)"
       render: text
     validations:
@@ -46,13 +48,13 @@ body:
     id: observations
     attributes:
       label: What did you observe?
-      description: Include the exact error or disabled reason if you saw one. Did CPU load, GHz and temperature update? Mention any patched OS or other CPU utility if relevant.
+      description: Did CPU load, power source, temperature and any available GHz reading update? Include the exact error or disabled reason. On older Macs, tell us if Legacy launched and whether you also tried Classic.
       placeholder: "On battery, load and temperature updated. Active speed stayed unavailable for 30 seconds."
   - type: textarea
     id: power
     attributes:
       label: Optional power tests
-      description: Only if already tested, describe Read EPP, Low Power Mode, wake, reboot or a charger change. Include the power source, target, verified reading before and after, and steps to reproduce.
+      description: Only if already tested, describe Read EPP, Low Power Mode, wake, reboot or a charger change. Include the power source, target, verified reading before and after, and steps to reproduce. If you inspected a workload table, list the macOS override separately from the underlying values.
   - type: checkboxes
     id: privacy
     attributes:
