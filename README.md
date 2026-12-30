@@ -7,18 +7,18 @@
 <p align="center">Set Intel Speed Shift preferences from the macOS menu bar.</p>
 
 <p align="center">
-  <a href="https://github.com/TonixDD/ShiftControl/releases/download/v1.8/ShiftControl-1.8-macOS-Intel.zip"><strong>Download 1.8 for Intel Mac</strong></a> ·
-  <a href="https://github.com/TonixDD/ShiftControl/releases/tag/v1.8">Release notes and checksum</a> ·
+  <a href="https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta"><strong>Download 1.9 beta</strong></a> ·
+  <a href="https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml">Report a test result</a> ·
   <a href="docs/guide.md">User guide</a>
 </p>
 
 ## Intel MacBook Pro compatibility beta
 
-This branch builds **ShiftControl 1.9 beta** for macOS 11 and later, plus two [read-only monitors for older systems](Legacy/README.md). The main app detects Speed Shift EPP, Low Power Mode and live sensors separately. See [test builds and the model matrix](docs/compatibility.md) before trying CPU controls.
+**ShiftControl 1.9 beta (build 12)** targets Intel MacBook Pros on macOS 11 and later. Two [read-only monitors](Legacy/README.md) target older systems. The main app detects Speed Shift EPP, Low Power Mode and live sensors separately. Check the [model matrix](docs/compatibility.md) before trying CPU controls.
 
 **Only MacBookPro16,1 with an i9-9880H on Ventura 13.7.8 build 22H730 has passed a live EPP test.** The simulated test suite covers Apple profiles for 14 candidate model identifiers. Earlier MacBook Pros without hardware EPP can use the monitor.
 
-The download above is the previous **1.8 release** for that exact i9 configuration. It does not include these beta changes.
+The [stable 1.8 release](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8) targets that exact i9 configuration.
 
 ![ShiftControl dashboard with an EPP dial, three editable presets, CPU load, frequency and temperature](docs/dashboard.png)
 
@@ -42,17 +42,15 @@ ShiftControl sets Intel Speed Shift’s **Energy Performance Preference (EPP)** 
 
 The app reads the macOS CPU policy. It cannot verify the EPP register on each logical processor. macOS manages legacy SpeedStep.
 
-## Getting started with 1.8
+## Test 1.9 beta
 
-1. Confirm the model, processor and OS build with the read-only commands below.
-2. Download the ZIP and its `.sha256` file from the [release](https://github.com/TonixDD/ShiftControl/releases/tag/v1.8). In the download directory, run `shasum -a 256 -c ShiftControl-1.8-macOS-Intel.zip.sha256`.
-3. Extract the ZIP, move **ShiftControl.app** to Applications and open it. This build is ad-hoc signed and has no Apple notarization. macOS may block the download. You can also [build from source](#build-from-source).
-4. Choose **Read EPP** first. When ready, choose a preset or enter a value, click **Apply EPP** and approve the macOS prompt. Use **Apple defaults** to restore the stock EPP profile.
+1. Choose your [test build](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) and extract the whole ZIP. The main app and Legacy are ad-hoc signed. Classic is unsigned. None are notarized. Keep macOS security protections enabled and only run code you trust.
+2. On macOS 11 or later, open **Check Compatibility.command** beside **ShiftControl.app** or run the command below in the extracted folder. The check needs no password, changes no settings and uploads nothing.
+3. [Share the result](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml) after reviewing the text. Successes, unavailable controls and errors all help. You can stop here.
+4. To explore the dashboard, quit other copies first. Keep your existing app if it installed any services. See the [guide](docs/guide.md#before-upgrading-or-uninstalling) before switching builds.
 
 ```sh
-sysctl -n hw.model
-sysctl -n machdep.cpu.brand_string
-sw_vers -buildVersion
+./ShiftControl.app/Contents/MacOS/ShiftControl --compatibility
 ```
 
 <p><img src="docs/menu.png" width="306" alt="Menu bar summary with sample EPP, CPU speed and temperature"></p>

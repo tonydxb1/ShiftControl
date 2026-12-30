@@ -6,6 +6,10 @@
 ./ShiftControl.app/Contents/MacOS/ShiftControl --compatibility
 ```
 
+[Download the test builds](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
+
+Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
+
 | Mac and system | Choose this build | What to expect |
 | --- | --- | --- |
 | 2016–2020 Intel MacBook Pro on macOS 11 or later | ShiftControl 1.9 beta | Speed Shift on eligible configurations, monitoring and independent Low Power Mode detection |
