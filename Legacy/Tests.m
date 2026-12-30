@@ -73,12 +73,51 @@ static void checkSensorSelection(void) {
     assert([sensorReading(&state, fakeSensor) hasSuffix:@"(TC0C)"]);
     assert(initial == metadataCount);
     sensorPass = 2;
-    assert(!sensorReading(&state, fakeSensor));
-    closeThermometer(&state);
     assert([sensorReading(&state, fakeSensor) hasPrefix:@"CPU proximity"]);
+    assert(metadataCount == initial + 1); // First access to the fallback key.
     sensorPass = 4;
-    for (int i=1;i<15;i++) assert([sensorReading(&state, fakeSensor) hasPrefix:@"CPU proximity"]);
+    for (int i=3;i<15;i++) assert([sensorReading(&state, fakeSensor) hasPrefix:@"CPU proximity"]);
+    assert(metadataCount == initial + 1);
     assert([sensorReading(&state, fakeSensor) hasSuffix:@"(TC0E)"]);
+}
+
+static int die, core0, core1;
+static BOOL recoveringSensor(io_connect_t port, const char *key, BOOL info, SMCPacket *reply) {
+    assert(!port);
+    if (info) metadataCount++;
+    int value;
+    if (!strcmp(key, "TC0D")) value = die;
+    else if (!strcmp(key, "TC0C")) value = core0;
+    else if (!strcmp(key, "TC1C")) value = core1;
+    else if (!strcmp(key, "TC0P")) value = 40;
+    else return NO;
+    memset(reply, 0, sizeof(*reply));
+    if (info) {
+        reply->bytes[28] = 2;
+        memcpy(reply->bytes+32, "87ps", 4);
+    } else if (value < 0) return NO;
+    else reply->bytes[48] = value;
+    return YES;
+}
+
+static void checkSensorRecovery(void) {
+    Thermometer state = {0};
+    // On wake, metadata can be valid before a sensor produces valid data.
+    die = -1;
+    core0 = 58;
+    core1 = 120;
+    assert([sensorReading(&state, recoveringSensor) hasSuffix:@"(TC0C)"]);
+    int initial = metadataCount;
+    core1 = 82;
+    assert([sensorReading(&state, recoveringSensor) hasSuffix:@"(TC1C)"]);
+    die = 67;
+    assert([sensorReading(&state, recoveringSensor) hasSuffix:@"(TC0D)"]);
+    assert(metadataCount == initial);
+    die = core0 = core1 = -1;
+    assert([sensorReading(&state, recoveringSensor) hasPrefix:@"CPU proximity"]);
+    die = 63;
+    assert([sensorReading(&state, recoveringSensor) hasSuffix:@"(TC0D)"]);
+    assert(metadataCount == initial + 1);
 }
 
 static int temperatureProbes;
@@ -271,6 +310,7 @@ int main(void) {
     assert(supportsEPP(6, (1u<<7) | (1u<<10)));
     checkLoad();
     checkSMC();
+    checkSensorRecovery();
     checkSensorSelection();
     checkTemperatureCooldown();
     checkSource();

@@ -28,7 +28,7 @@ On eligible Macs where macOS overrides EPP, build 14 adds **Inspect workload tab
 
 **Building from this source produces build 15.** The GitHub beta downloads above remain at build 14. Build 15 checks for sleep or a macOS override during an EPP change and discards stale confirmations. It also preserves manual exceptions after wake without prompting for an unnecessary Auto Switch repair. See the [testing notes](docs/compatibility.md#evidence-for-this-beta).
 
-Legacy and Classic are read-only monitors. Physical testing on a Core Duo is still needed.
+**Legacy build 6** is available from this source. It picks up recovering CPU temperature sensors on the next sample and shows a separate CPU speed limit when macOS reports one. The public Legacy and Classic downloads are still build 5. Both are read-only monitors. Physical testing on a Core Duo is still needed.
 
 The [stable 1.8 release](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8) targets that exact i9 configuration.
 

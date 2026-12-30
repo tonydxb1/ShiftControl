@@ -6,13 +6,15 @@
 #import <AppKit/NSWorkspace.h>
 #import "Readings.h"
 #import "Frequency.h"
+#import "PowerLimit.h"
 #include <stdio.h>
 #include <unistd.h>
 
 // Manual reference counting keeps the i386 Objective-C runtime usable.
 @interface LegacyMonitor : NSObject {
     NSStatusItem *item;
-    NSMenuItem *loadRow, *sensorRow, *powerRow, *clockRow;
+    NSMenuItem *loadRow, *sensorRow, *powerRow, *clockRow, *limitRow;
+    CopyCPUPowerStatus copyStatus;
     CPUHistory cpu;
     Thermometer thermometer;
     Frequency frequency;
@@ -34,7 +36,10 @@ static NSMenuItem *label(NSMenu *menu, NSString *title) {
 @implementation LegacyMonitor
 
 - (id)init {
-    if ((self = [super init])) startFrequency(&frequency);
+    if ((self = [super init])) {
+        startFrequency(&frequency);
+        copyStatus = resolvePowerStatus(dlsym);
+    }
     return self;
 }
 
@@ -56,6 +61,8 @@ static NSMenuItem *label(NSMenu *menu, NSString *title) {
         machine(), processor(), capability(), loadText, speed(activeGHz(&frequency)),
         temperature(&thermometer) ?: @"Temperature unavailable", powerSource()];
     puts([result UTF8String]);
+    NSString *limit = cpuSpeedLimit(copyStatus);
+    if (limit) puts([limit UTF8String]);
     return load < 0;
 }
 
@@ -65,6 +72,9 @@ static NSMenuItem *label(NSMenu *menu, NSString *title) {
     [item setTitle:load < 0 ? @"CPU —" : [NSString stringWithFormat:@"CPU %.0f%%", load]];
     [loadRow setTitle:load < 0 ? @"Waiting for CPU load" : [NSString stringWithFormat:@"CPU load   %.1f%%", load]];
     [clockRow setTitle:speed(activeGHz(&frequency))];
+    NSString *limit = cpuSpeedLimit(copyStatus);
+    if (limit) [limitRow setTitle:limit];
+    [limitRow setHidden:limit == nil];
     [sensorRow setTitle:temperature(&thermometer) ?: @"Temperature unavailable"];
     [powerRow setTitle:powerSource()];
 }
@@ -92,6 +102,7 @@ static NSMenuItem *label(NSMenu *menu, NSString *title) {
     [menu addItem:[NSMenuItem separatorItem]];
     loadRow = label(menu, @"CPU load");
     clockRow = label(menu, @"Active speed");
+    limitRow = label(menu, @"CPU speed limit");
     sensorRow = label(menu, @"Temperature");
     powerRow = label(menu, @"Power source");
     [menu addItem:[NSMenuItem separatorItem]];

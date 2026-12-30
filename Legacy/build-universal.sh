@@ -15,7 +15,7 @@ work=$(mktemp -d Build/IntelLegacy.XXXXXXXX)
 app="$work/ShiftControl Legacy.app"
 exe="$app/Contents/MacOS/ShiftControlLegacy"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-sed 's/MIN_OS/10.5/' Legacy/Info.plist > "$app/Contents/Info.plist"
+sed -e 's/MIN_OS/10.5/' -e 's/BUILD_NUMBER/6/' Legacy/Info.plist > "$app/Contents/Info.plist"
 cp Icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Legacy/Runtime-notice.txt "$app/Contents/Resources/"
 
@@ -58,6 +58,7 @@ codesign --force --sign - --digest-algorithm=sha1,sha256 "$app"
 codesign --verify --all-architectures --deep --strict "$app"
 python3 -B Legacy/VerifyIntel.py "$exe" "$sdk"
 "$work/Tests-x86_64"
+"$work/MenuTests-x86_64" --limits-only
 "$exe" --sample
 echo "Verified both Intel architectures. Only the x86_64 code ran on this host."
 echo "Build directory: $work"

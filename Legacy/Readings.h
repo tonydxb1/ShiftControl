@@ -111,7 +111,7 @@ static double cpuLoad(CPUHistory *history) {
 typedef struct { uint8_t bytes[80]; } SMCPacket;
 typedef struct {
     io_connect_t port;
-    uint32_t sensors;
+    uint32_t probed, sensors;
     unsigned polls, misses;
     NSTimeInterval lastMiss;
 } Thermometer;
@@ -156,26 +156,30 @@ typedef BOOL (*SensorReader)(io_connect_t, const char *, BOOL, SMCPacket *);
 // hottest current sample before falling back to the separate proximity key.
 static NSString *sensorReading(Thermometer *state, SensorReader readSensor) {
     // Retry a preferred sensor that was temporarily absent during discovery.
-    if (++state->polls > 15) { state->sensors = 0; state->polls = 1; }
+    if (++state->polls > 15) { state->probed = state->sensors = 0; state->polls = 1; }
     SMCPacket packet;
-    uint32_t found = 0;
+    // Cache key formats even when the first value is invalid. Track failed
+    // metadata probes separately so a fallback is probed only when needed.
+    uint32_t probed = state->probed, sensors = state->sensors;
     double hottest = -1;
     unsigned best = 0, i;
     for (i = 0; i <= proximity; i++) {
-        if (i == proximity && found) break;
+        if (i == proximity && hottest >= 0) break;
         uint32_t flag = 1u << i;
-        if (state->sensors) {
-            if (!(state->sensors & flag)) continue;
-        } else if (!readSensor(state->port, keys[i], YES, &packet) || !isSP78(&packet)) continue;
+        if (!(probed & flag)) {
+            probed |= flag;
+            if (readSensor(state->port, keys[i], YES, &packet) && isSP78(&packet)) sensors |= flag;
+        }
+        if (!(sensors & flag)) continue;
         if (!readSensor(state->port, keys[i], NO, &packet)) continue;
         double t = celsius(&packet);
         if (t < 0) continue;
-        found |= flag;
         if (t > hottest) { hottest = t; best = i; }
         if (i < firstCore) break;
     }
-    if (!found) return nil;
-    if (!state->sensors) state->sensors = found;
+    if (hottest < 0) return nil;
+    state->probed = probed;
+    state->sensors = sensors;
     const char *label = best == proximity ? "CPU proximity" : best >= firstCore ? "CPU core" :
                         best == 1 ? "CPU die" : "CPU";
     return [NSString stringWithFormat:@"%s   %.1f °C  (%s)", label, hottest, keys[best]];

@@ -21,6 +21,7 @@ def executable():
     contents = Path(sys.argv[1]) / 'Contents'
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
     assert info['LSMinimumSystemVersion'] == '10.5' and info['LSUIElement']
+    assert info['CFBundleVersion'] == '5'
     script = contents / 'MacOS' / info['CFBundleExecutable']
     assert os.access(script, os.X_OK)
     assert script.read_bytes() == source.read_bytes()

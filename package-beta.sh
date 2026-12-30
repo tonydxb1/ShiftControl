@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 mkdir -p Build
 work="$(mktemp -d Build/IntelBeta.XXXXXXXX)"
 main=ShiftControl-1.9-beta-15-Intel
-legacy=ShiftControl-Legacy-5-Intel64
+legacy=ShiftControl-Legacy-6-Intel64
 native="Build/legacy-x86_64/ShiftControl Legacy.app"
 bits="64-bit Intel"
 archs=(x86_64)
@@ -16,7 +16,7 @@ if [[ $# != 0 ]]; then
         exit 2
     fi
     native="$2/ShiftControl Legacy.app"
-    legacy=ShiftControl-Legacy-5-Intel
+    legacy=ShiftControl-Legacy-6-Intel
     bits="32-bit and 64-bit Intel"
     archs=(i386 x86_64)
     cmp Legacy/Runtime-notice.txt "$native/Contents/Resources/Runtime-notice.txt"
@@ -29,9 +29,8 @@ done
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/ShiftControl.app/Contents/Info.plist)" = "1.9"
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$native/Contents/Info.plist")" = "10.5"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "15"
-for app in "$native" "Build/legacy-classic/ShiftControl Classic.app"; do
-    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 5
-done
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$native/Contents/Info.plist")" = 6
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' 'Build/legacy-classic/ShiftControl Classic.app/Contents/Info.plist')" = 5
 cmp Legacy/Classic.py 'Build/legacy-classic/ShiftControl Classic.app/Contents/MacOS/ShiftControlClassic'
 exe="$native/Contents/MacOS/ShiftControlLegacy"
 lipo "$exe" -verify_arch "${archs[@]}"
@@ -96,7 +95,7 @@ For feedback, review the printed report and note what happened when you
 opened the app. Omit serial numbers, full system reports and passwords.
 MAIN
 cat > "$work/$legacy/Read Me.txt" <<LEGACY
-SHIFTCONTROL LEGACY  •  BUILD 5  •  $bits  •  MAC OS X 10.5 OR LATER
+SHIFTCONTROL LEGACY  •  BUILD 6  •  $bits  •  MAC OS X 10.5 OR LATER
 
 Open ShiftControl Legacy.app. Click the CPU percentage in the menu bar
 to see power and available CPU readings, or to quit. This experimental
@@ -104,6 +103,10 @@ monitor cannot change EPP or install services. No Python or Xcode is required.
 A proximity reading measures the area near the CPU. Missing counters or
 sensors appear as unavailable. Frequency needs 64-bit mode and compatible
 IOReport counters. CPU load, power and temperature work independently.
+When available, CPU speed limit shows the percentage ceiling reported by
+macOS. It is separate from active GHz and CPU load. A hidden limit means
+the system provided no usable reading. After wake, check that temperature
+updates and the power source matches the charger.
 
 The app is locally signed and has no Apple notarization. It has been sampled
 on 64-bit Ventura. Its deployment target is 10.5. Earlier OS versions and
@@ -117,8 +120,8 @@ if [[ "${#archs[@]}" == 2 ]]; then
 
 The Apple-Csu-88 folder contains the complete unmodified Apple startup
 source used by this app and both Apple Public Source Licenses. See
-Runtime-notice.txt for file attribution. The build script is available at
-https://github.com/tonydxb1/ShiftControl/blob/v1.9-beta/Legacy/build-universal.sh
+Runtime-notice.txt for file attribution. The matching source archive
+includes the build script at Legacy/build-universal.sh.
 NOTICE
 fi
 cat > "$work/$classic/Read Me.txt" <<'CLASSIC'

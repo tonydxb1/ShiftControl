@@ -8,7 +8,7 @@
 
 [Public beta • build 14](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
 
-The local development build is **1.9 (15)**. Use the number on the first line of your report when sharing results. Legacy and Classic remain at build 5.
+The development builds are **1.9 (15)** and **Legacy 6**. Classic remains at build 5. The links below point to the public beta. Include your actual build number when sharing results.
 
 Select the build you tried in the report form and include its number in the title. Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
 
@@ -88,3 +88,4 @@ Only run an administrator command for code you trust. No administrator command i
 - Offline tests exercised 41 Apple vector entries on a simulated XCPM device. Those 41 entries contain 26 distinct byte sequences. Tests covered every EPP value from 0 to 255, forced reapplication, restore, helper failures, power transitions, simulated wake, startup, overrides and rollback. Tests for the four entries on MacBookPro15,4 and 16,3 also covered apply, reapply, check and restore with the truncated scale in all three affected positions. The model tests include all 27 earlier Intel identifiers. No Apple resource data is packaged.
 - The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware.
 - **Legacy and Classic build 5** are experimental. The extracted native monitor passed signature and Leopard import checks for both Intel architectures. The 64-bit sample and a native menu test ran on Ventura. The 32-bit executable needs an older Mac. The Classic sample ran under Python 2.5.6 and 2.7.18 on Intel Ventura. The Classic menu entry point was exercised with simulated 32-bit and 64-bit system calls. See the [Legacy notes](../Legacy/README.md).
+- **Development Legacy 6** passed both Intel signature and import checks. On Ventura the optional CPU speed limit matched the reading from macOS. A Core Duo emulator ran the extracted 32-bit monitor's sampling, refresh and wake methods with simulated system calls. It reproduced a missed temperature recovery in build 5 and verified that build 6 picked up the hotter core on the next refresh. Leopard startup, real 32-bit sensors and a physical wake still need hardware tests.

@@ -18,7 +18,7 @@ esac
 out="Build/legacy-$arch"
 app="$out/ShiftControl Legacy.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-sed "s/MIN_OS/$target/" Legacy/Info.plist > "$app/Contents/Info.plist"
+sed -e "s/MIN_OS/$target/" -e 's/BUILD_NUMBER/6/' Legacy/Info.plist > "$app/Contents/Info.plist"
 cp Icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 # Recent Apple linkers can emit LC_MAIN even with a pre-10.8 target.
 # Prefer ld-classic where Apple provides it and check the actual load command.
@@ -53,5 +53,7 @@ echo "Built $app ($arch, minimum $target)"
 if [ "${1:-}" = --test ]; then
     compile -Wno-unused-function Legacy/Tests.m -o "$out/Tests"
     "$out/Tests"
+    compile -Wno-unused-function Legacy/MenuTests.m -o "$out/MenuTests"
+    "$out/MenuTests" --limits-only
     "$app/Contents/MacOS/ShiftControlLegacy" --sample
 fi
