@@ -69,7 +69,7 @@ static inline bool supportsPower(void) {
 }
 // Return the observed override with the decision. A second sysctl read from
 // the UI could otherwise pair a stale reason with a different value.
-static inline const char *checkPolicy(int *overrideOut) {
+static inline const char *tableRequirements(int *overrideOut) {
     if (overrideOut) *overrideOut=-1;
     if (!intelNotebook()) return "Requires a physical Intel MacBook Pro.";
     unsigned a,b,c,d;
@@ -81,19 +81,29 @@ static inline const char *checkPolicy(int *overrideOut) {
     int override=integer("machdep.xcpm.epp_override");
     if (override<0 || override>255) return "The macOS EPP override state is unavailable or invalid.";
     if (overrideOut) *overrideOut=override;
-    if (override>0) return "macOS has an active EPP override.";
     if (integer("machdep.xcpm.mode")!=1) return "macOS CPU power management (XCPM) is inactive or unavailable.";
     if (integer("machdep.xcpm.pcps_mode")!=0) return "The macOS per-core power mode is unsupported or unavailable.";
     if (integer("machdep.xcpm.vectors_loaded_count")<1) return "Waiting for macOS to load its CPU power profile.";
     return NULL;
 }
+// No write, installation, or saved confirmation may use tableRequirements
+// alone. A nonzero override only permits a separate, read-only snapshot.
+static inline const char *checkPolicy(int *overrideOut) {
+    int observed=-1;
+    const char *reason=tableRequirements(&observed);
+    if (overrideOut) *overrideOut=observed;
+    if (reason) return reason;
+    return observed==0 ? NULL : "macOS has an active EPP override.";
+}
 static inline const char *compatible(void) { return checkPolicy(NULL); }
-static inline const char *probeEligibility(Values *defaults,int *overrideOut) {
-    const char *problem=checkPolicy(overrideOut);
-    if (problem) return problem;
+static inline const char *profileRequirements(Values *defaults) {
     if (!appleDefaults(currentModel(),NULL,defaults)) return "No compatible Apple frequency profile.";
     struct stat s;
     if (lstat("/dev/xcpm",&s) || !S_ISCHR(s.st_mode) || s.st_uid!=0) return "XCPM device unavailable.";
     return NULL;
+}
+static inline const char *probeEligibility(Values *defaults,int *overrideOut) {
+    const char *problem=checkPolicy(overrideOut);
+    return problem ? problem : profileRequirements(defaults);
 }
 static inline const char *eligibility(Values *defaults) { return probeEligibility(defaults,NULL); }

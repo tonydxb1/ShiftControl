@@ -47,7 +47,7 @@ static struct {
     uint32_t version;
     unsigned opens, reads, writes, delays, reloads;
     int access;
-    unsigned failRead, failWrites, reloadDuringRead;
+    unsigned failRead, failWrites, reloadDuringRead, changeOverrideAt;
     bool frozenRevision,tableDrift,policyReload,override;
     bool ignoreWrite, partialWrite, drift, failSignalGuard, unprivileged;
     char out[256], err[512];
@@ -118,6 +118,7 @@ static int fakeIoctl(int fd, unsigned long command, void *data) {
         if (++device.reads == device.failRead) { errno = EIO; return -1; }
         *v = device.live;
         if (device.reads==device.reloadDuringRead) device.reloads++;
+        if (device.reads==device.changeOverrideAt) device.override=!device.override;
         return 0;
     }
     assert(command == 0x20005807u && device.access == O_RDWR);
@@ -355,6 +356,32 @@ int main(int argc, char **argv) {
     assert(!memcmp(&maximum, &device.live, sizeof(maximum)));
 
     reset(); device.override=true; assert(!run("apply","12") && !device.opens && strstr(device.err,"override"));
+    // The override table reader uses only GET under O_RDONLY. Its response
+    // must never look like the regular EPP confirmation used by the app.
+    assert(!run("read",NULL) && !run("restore",NULL) && !run("reapply","185") &&
+           !run("check",NULL) && !device.opens);
+    assert(run("inspect-table",NULL) && device.opens==1 && device.access==O_RDONLY && device.reads==2);
+    snprintf(expected,sizeof(expected),"TABLE 120 %d %d 0 %d %d %d %d %d 1\n",e,e,e,e,e,e,e);
+    assert(!strcmp(device.out,expected)); unchanged(0);
+    reset(); assert(!run("inspect-table",NULL) && !device.opens);
+    reset(); device.override=true; device.unprivileged=true;
+    assert(!run("inspect-table",NULL) && !device.opens);
+    reset(); device.override=true; wrongBoard=true;
+    assert(!run("inspect-table",NULL) && !device.opens); wrongBoard=false;
+    reset(); device.override=true; missingEPP=true;
+    assert(!run("inspect-table",NULL) && !device.opens); missingEPP=false;
+    reset(); device.override=true; device.version=3;
+    assert(!run("inspect-table",NULL) && !device.reads && !device.writes);
+    reset(); device.override=true; device.live.steps[1].dwell++;
+    assert(!run("inspect-table",NULL) && !device.writes);
+    reset(); device.override=true; device.changeOverrideAt=2;
+    assert(!run("inspect-table",NULL) && !device.writes);
+    reset(); device.override=true; device.reloadDuringRead=2;
+    assert(!run("inspect-table",NULL) && !device.writes);
+    reset(); device.changeOverrideAt=1;
+    assert(!run("read",NULL) && !device.writes);
+    reset(); device.changeOverrideAt=1;
+    assert(!run("apply","185") && !device.writes);
     reset(); device.tableDrift=true; assert(!run("check",NULL) && device.writes==1 && strstr(device.err,"Restart"));
     reset(); device.policyReload=true; assert(!run("check",NULL) && device.writes==1 && strstr(device.err,"Restart"));
     reset(); assert(run("apply","12")); device.reloadDuringRead=device.reads+2;

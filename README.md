@@ -14,9 +14,11 @@
 
 ## Intel MacBook Pro compatibility beta
 
-**ShiftControl 1.9 beta (local build 13)** targets Intel MacBook Pros on macOS 11 and later. Two [read-only monitors](Legacy/README.md) target older systems. The main app detects Speed Shift EPP, Low Power Mode and live sensors separately. Check the [model matrix](docs/compatibility.md) before trying CPU controls.
+**ShiftControl 1.9 beta (local build 14)** targets Intel MacBook Pros on macOS 11 and later. Two [read-only monitors](Legacy/README.md) target older systems. The main app detects Speed Shift EPP, Low Power Mode and live sensors separately. Check the [model matrix](docs/compatibility.md) before trying CPU controls.
 
-**Only MacBookPro16,1 with an i9-9880H on Ventura 13.7.8 build 22H730 has passed a live EPP test, using build 12.** Build 13 has read-only hardware tests and simulated EPP writes. The simulated test suite covers Apple profiles for 14 candidate model identifiers. Earlier MacBook Pros without hardware EPP can use the monitor.
+**Only MacBookPro16,1 with an i9-9880H on Ventura 13.7.8 build 22H730 has passed a live EPP test, using build 12.** Build 14 uses simulated EPP writes across Apple profiles for 14 candidate model identifiers. Earlier MacBook Pros without hardware EPP can use the monitor.
+
+On eligible Macs where macOS overrides EPP, build 14 adds **Inspect workload table**. It shows the system override and the eight underlying values separately. Viewing the table requires administrator approval. All EPP changes stay paused while the override is active.
 
 The [stable 1.8 release](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8) targets that exact i9 configuration.
 

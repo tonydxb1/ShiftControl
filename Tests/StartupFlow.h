@@ -54,6 +54,10 @@ static void startupFlow(void) {
     assert(run("apply","185"));
     assert(run("startup-on",NULL));
     assert(device.writes==1 && loadProfile(&s) && equalValues(uniform(185),s.levels));
+    device.override=true;
+    assert(run("inspect-table",NULL) && device.access==O_RDONLY && device.writes==1);
+    assert(loadProfile(&s) && s.revision==2 && equalValues(s.levels,uniform(185)));
+    device.override=false;
     assert(run("reapply","185") && loadProfile(&s) && s.revision==3 && equalValues(uniform(185),s.levels));
     assert(run("apply","0") && loadProfile(&s) && equalValues(uniform(0),s.levels));
     device.live.vars[eppIndex].number=222; // an external policy change must not be persisted by Read

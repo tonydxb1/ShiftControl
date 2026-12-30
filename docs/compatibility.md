@@ -1,4 +1,4 @@
-# Intel MacBook Pro test builds • ShiftControl 1.9 build 13
+# Intel MacBook Pro test builds • ShiftControl 1.9 build 14
 
 **Start with the read-only check.** Extract the whole 1.9 beta folder and open **Check Compatibility.command** beside ShiftControl.app. The command samples the CPU for one second without requesting administrator access. It prints a report in Terminal. It does not collect a serial number, open a network connection or change a power setting. If Terminal closes automatically, run the following command from the extracted folder.
 
@@ -8,7 +8,7 @@
 
 [Public beta • build 12](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
 
-Include the build number in the issue title. If the public form only lists build 12, choose **Built from source** for this local build and put **1.9 build 13** in the title. Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
+Include the build number in the issue title. If the public form only lists build 12, choose **Built from source** for this local build and put **1.9 build 14** in the title. Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
 
 | Mac and system | Choose this build | What to expect |
 | --- | --- | --- |
@@ -56,11 +56,15 @@ The table uses resources from Ventura 13.7.8 build 22H730. On 2016 MacBook Pros,
 
 Apple's Ventura resources for MacBookPro13,1 and 14,1 specify an EPP override of 120. If macOS activates it, the app leaves EPP under system control. The 15,4 and 16,3 resources use a 13% workload scale. The simulation also tests a truncated 12% readback on those boards. Physical verification is still needed.
 
+The 41 frequency vectors also matched the corresponding files in this [July 2022 OpenCore Legacy Patcher archive](https://github.com/dortania/OpenCore-Legacy-Patcher/commit/c96dac7cd4c3c166dd32716965856590d1172d4e) byte for byte. The archive does not identify the original macOS build. Matching files cannot confirm how Big Sur or Monterey handles the live policy.
+
 ## How to test on another Mac
 
 1. **Check compatibility.** Review the local report before sharing. A useful report includes the Mac identifier, CPU, OS build, displayed reason or candidate result, and whether frequency and temperature appeared.
-2. **Check the app.** Quit any other running copy first. Open the dashboard and menu. Verify that CPU load updates and missing sensors show as unavailable. If EPP is unavailable, stop here and record the reason.
-3. **Check the live table if you choose.** Use **Read EPP** once and record the result or complete error. This requires an administrator prompt. For a read-only evaluation leave Apply, Auto Switch, boot restore and Low Power Mode alone.
+2. **Check the app.** Quit any other running copy first. Open the dashboard and menu. Verify that CPU load updates and missing sensors show as unavailable. Record any reason shown for disabled EPP controls.
+3. **Optionally inspect the live table.** Both checks below require administrator approval. Leave Apply, Auto Switch, boot restore and Low Power Mode alone for a read-only evaluation.
+   - If macOS controls EPP, build 14 may offer **Inspect workload table…**. Record the override separately from the eight underlying settings or share the exact error. The override can mask those settings. Stop here while controls are unavailable.
+   - If **Read EPP** is available, use it once and record the result or complete error. Stop if the read failed.
 4. **For an optional write test**, save work first. The helper uses a private macOS interface. On a Mac with no automatic power utility active, run the helper's `check` command below. It changes only the global EPP by one step, verifies the other fields, restores the initial policy and checks it again. A successful line includes `TESTED` and `RESTORED`. Read EPP again. If recovery cannot be verified, stop testing, disable any automatic EPP services and restart to reload Apple's policy.
 
 ```sh
@@ -73,6 +77,7 @@ Only run an administrator command for code you trust. No administrator command i
 
 - **Published build 12** on the physical MacBookPro16,1. The earlier helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report returned active frequency across 16 threads and CPU temperature. A second build with the optional frequency library deliberately unavailable still showed CPU load, temperature and EPP eligibility. No beta job was installed.
 - **Local build 13** on the same Mac. The read-only check found all three Apple vectors, a seven-step table and a live override of zero. Five consecutive samples returned active speed across 16 threads and temperature. The two older monitors also returned CPU load, power source and temperature on Ventura. The build 13 helper was tested with simulated writes only.
+- **Local build 14** on the same Mac. The packaged report found all three vectors and a live override of zero. Five consecutive sensor samples returned GHz across 16 threads and TCXC temperature. A live override was unavailable for testing. Override inspection and all writes were simulated. The simulated helper opened the device read-only, checked the table twice and left the saved startup profile unchanged. It rejected a changed override or revision during inspection. The preview verified that a wake or a new override clears the sheet without changing the pending EPP.
 - **Simulated override transitions** covered a macOS override that restores the factory table without changing the revision counter. Auto Switch retired its earlier confirmation, made no request to the CPU device during the override, restored the assignment once the override cleared, and preserved a separate manual adjustment.
 - Offline tests exercised 41 Apple vector entries on a simulated XCPM device. Those 41 entries contain 26 distinct byte sequences. Tests covered every EPP value from 0 to 255, forced reapplication, restore, helper failures, power transitions, simulated wake, startup, overrides and rollback. Tests for the four entries on MacBookPro15,4 and 16,3 also covered apply, reapply, check and restore with the truncated scale in all three affected positions. The model tests include all 27 earlier Intel identifiers. No Apple resource data is packaged.
-- The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware. Older menu bar builds are experimental. Legacy build 4 targets 10.5 and uses the pre-10.8 launch format. The Classic sample ran under Python 2.7.18 on Ventura. The Classic menu entry point was exercised with simulated 32-bit and 64-bit system calls. See the [Legacy notes](../Legacy/README.md).
+- The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware. Older menu bar builds are experimental. Legacy build 4 targets 10.5 and uses the pre-10.8 launch format. The Classic sample ran under Python 2.5.6 and 2.7.18 on Intel Ventura. The Classic menu entry point was exercised with simulated 32-bit and 64-bit system calls. See the [Legacy notes](../Legacy/README.md).

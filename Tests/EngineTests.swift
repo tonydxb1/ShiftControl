@@ -18,9 +18,29 @@ import Foundation
             precondition(!Reading(levels:Array(repeating:base,count:8),revision:5).matchesFactory(base))
         }
         let original=SystemInfo.support
+        let masked=ControlSupport(factoryEPP:128,eppReason:"",lowPowerSupported:true,
+                                  systemOverride:120,canInspectOverride:true)
+        let tableText="TABLE 120 128 128 0 128 128 128 128 128 5"
+        let table=try TableSnapshot.decode(tableText+"\n",expecting:120)
+        precondition(table.levels==[128,128,0,128,128,128,128,128] && table.systemOverride==120)
+        precondition(!masked.supported && masked.factoryEPP==nil && table.isCurrent(masked,revision:5))
+        precondition(!table.isCurrent(original,revision:5) && !table.isCurrent(masked,revision:nil))
+        precondition(!table.isCurrent(masked,revision:6) && (try? Reading.decode(tableText,for:.read))==nil)
+        precondition(StartupRecord.parse("SC1 0C12BB29-1560-49F2-94C3-CA266037963F \(tableText)\n")==nil)
+        for n in [0,119,255,256] {
+            precondition((try? TableSnapshot.decode(tableText,expecting:n))==nil)
+        }
+        for bad in ["","TABLE 120","EPP 120 128 128 0 128 128 128 128 128 5",
+                    tableText+" 5",tableText+"\n"+tableText,"TABLE 120 1 1 1 1 1 1 1 5",
+                    "TABLE 120 1 1 1 1 1 1 1 1 2147483648","TABLE 120 1 1 1 1 1 1 1 1 0",
+                    "TABLE 120 1 1 1 1 1 1 1 256 5","TABLE 120 1 1 1 1 1 1 -1 1 5",
+                    "TABLE 120 1 1 1 1 1 1 01 1 5","TABLE 120 1 1 1 1 1 1 1 1 +5"] {
+            precondition((try? TableSnapshot.decode(bad,expecting:120))==nil)
+        }
         for n in 1...255 {
             let policy=ControlSupport(factoryEPP:nil,eppReason:"",lowPowerSupported:true,systemOverride:n)
             precondition(!policy.supported && policy.systemOverride==n && policy.lowPowerSupported)
+            precondition(!policy.canInspectOverride && !table.isCurrent(policy,revision:5))
             precondition(policy.eppReason.contains("override of \(n)."))
         }
         for n in [-1,0,256] {
@@ -73,6 +93,18 @@ import Foundation
         print("Passed runtime control recovery, board defaults, wake timestamps, startup UUID and revision validation.")
         #if TEST_TRANSPORT
         // Linked with an unprivileged script and a fake executable. No device I/O.
+        precondition((try? Admin.inspectTable())==nil)
+        SystemInfo.publish(masked)
+        let inspected=try Admin.inspectTable()
+        precondition(inspected==table)
+        for action in [Action.read,.apply(37),.reapply(37),.restore] {
+            precondition((try? Admin.execute(action))==nil)
+        }
+        do {
+            _=try Admin.setStartup(true)
+            preconditionFailure("An override cannot be saved for startup")
+        } catch ControlError.failed { }
+        SystemInfo.publish(original)
         precondition(SystemInfo.supported && SystemInfo.lowPowerSupported)
         try Admin.setSwitching(PowerAssignments(battery:.efficiency,adapter:.performance).rules(using:.defaults))
         try Admin.setSwitching(PowerAssignments(adapter:.balanced).rules(using:.defaults))

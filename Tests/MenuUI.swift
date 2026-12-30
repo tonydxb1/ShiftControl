@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 // Run against the separately identified preview with all administrator actions
 // intercepted. Operate only on this process's menu and dashboard.
@@ -129,7 +130,8 @@ func exerciseCompatibility(delegate:Delegate) {
     let edit=NSApp.mainMenu!.items[0].submenu!.item(withTitle:"Edit Presets…")!
     let original=model.access
     let absent=ControlSupport(factoryEPP:nil,eppReason:"Waiting for XCPM",lowPowerSupported:false)
-    let overridden=ControlSupport(factoryEPP:nil,eppReason:"System override",lowPowerSupported:true,systemOverride:120)
+    let overridden=ControlSupport(factoryEPP:nil,eppReason:"System override",lowPowerSupported:true,
+                                  systemOverride:120,canInspectOverride:true)
     let ready=ControlSupport(factoryEPP:146,eppReason:"",lowPowerSupported:true)
     let base=Reading(levels:Array(repeating:185,count:8),revision:SystemInfo.revision ?? 1)
     model.prepareControlTests()
@@ -151,14 +153,28 @@ func exerciseCompatibility(delegate:Delegate) {
     }
     model.edit("73")
     expectRows(absent)
+    model.inspectTable()
+    precondition(model.previewActions.isEmpty)
     expectRows(ready)
     precondition(model.number==73 && SystemInfo.factoryEPP==146)
     model.reading=base
     expectRows(overridden)
     precondition(model.reading==nil && model.number==73 && model.access.lowPowerSupported)
     precondition(model.access.systemOverride==120 && model.access.eppReason.contains("120"))
+    model.inspectTable()
+    precondition(model.previewActions==[["inspect-table"]] && model.reading==nil && model.number==73)
+    model.previewActions=[]
+    let table=TableSnapshot(systemOverride:120,levels:[128,128,0,128,128,128,128,128],
+                            revision:SystemInfo.revision ?? 1)
+    let size=NSHostingView(rootView:TableInspectionView(table:table)).fittingSize
+    precondition(abs(size.width-380)<1 && size.height>250 && size.height<600)
+    model.inspection=table
+    model.previewWake(readAt:nil,wakeAt:120)
+    precondition(model.inspection==nil && model.number==73)
+    model.inspection=table
     expectRows(ControlSupport(factoryEPP:nil,eppReason:"",lowPowerSupported:true,systemOverride:144))
-    precondition(model.access.systemOverride==144 && model.reading==nil)
+    precondition(model.access.systemOverride==144 && model.reading==nil && model.inspection==nil)
+    model.inspectTable()
     model.applyManually(185)
     precondition(model.previewActions.isEmpty)
     expectRows(ready)
@@ -175,7 +191,7 @@ func exerciseCompatibility(delegate:Delegate) {
     expectRows(original)
     precondition(model.previewActions.isEmpty && model.previewPowerRequest==nil && model.previewStartupRequest==nil)
     controller.remove()
-    print("Passed runtime menu recovery, override, dial preservation, stale wake reads and fresh post-wake confirmation.")
+    print("Passed runtime menu recovery, read-only override inspection, sheet sizing, dial preservation and wake checks.")
     fflush(stdout)
     exit(0)
 }

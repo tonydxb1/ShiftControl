@@ -36,6 +36,8 @@ on run argv
         else
             error "Unknown power setting."
         end if
+    else if operation is "inspect-table" then
+        set promptText to "Read the underlying Intel Speed Shift table? macOS controls EPP. No settings will change."
     else if operation is "read" then
         set promptText to "ShiftControl wants to read your current Intel Speed Shift policy."
     else if operation is "check" then

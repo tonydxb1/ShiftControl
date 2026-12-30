@@ -68,6 +68,7 @@ int main(void) {
         int observed=-2;
         assert(!checkPolicy(&observed) && observed==0);
         for (overrideValue=1;overrideValue<=255;overrideValue++) {
+            assert(!tableRequirements(&observed) && observed==overrideValue);
             assert(checkPolicy(&observed) && observed==overrideValue);
             assert(compatible());
         }
@@ -89,7 +90,12 @@ int main(void) {
     release="21.1.0";assert(!compatible() && supportsPower());
     cpu="Apple";assert(!intelNotebook() && compatible() && !supportsPower());cpu="GenuineIntel";
     virtualized=true;assert(!intelNotebook() && compatible());virtualized=false;
-    overrideValue=120;assert(compatible() && supportsPower());overrideValue=0;
+    overrideValue=120;assert(compatible() && supportsPower());
+    int observed=0;
+    pcps=1;assert(tableRequirements(&observed));pcps=0;
+    mode=0;assert(tableRequirements(&observed));mode=1;
+    revision=0;assert(tableRequirements(&observed));revision=1;
+    overrideValue=0;
     mode=0;assert(compatible());mode=1;
     pcps=1;assert(compatible());pcps=0;
     revision=0;assert(compatible());revision=1;

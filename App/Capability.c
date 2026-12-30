@@ -19,6 +19,12 @@ bool shiftXCPMDevicePresent(void) {
     struct stat s;
     return !lstat("/dev/xcpm",&s) && S_ISCHR(s.st_mode) && s.st_uid==0;
 }
+bool shiftCanInspectOverride(int expected) {
+    int observed=-1;
+    Values defaults={0};
+    return expected>0 && !tableRequirements(&observed) && observed==expected &&
+           !profileRequirements(&defaults);
+}
 
 void shiftDescribeAppleProfiles(char *out,size_t size) {
     if (!out || !size) return;

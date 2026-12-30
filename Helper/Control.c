@@ -124,24 +124,56 @@ static int transaction(int fd, const Vector *initial, Values start, Values desir
 #include "SwitchInstall.h"
 #endif
 
-// The boot target cannot dispatch power, installation or interactive commands.
-static int operate(int fd,bool readOnly,bool check,Values target,bool installing) {
+static int readSnapshot(int fd,Vector *initial,int *revision,Values *start,Values *defaults) {
     struct stat s;
     if (fstat(fd,&s) || !S_ISCHR(s.st_mode) || s.st_uid!=0) return fail("Unexpected CPU power device.");
     uint32_t version=0;
     if (ioctl(fd,XCPM_VERSION,&version)) return systemError("Checking the XCPM interface");
     if (version!=2) return fail("Unknown CPU profile version.");
-    Vector initial;
-    int revision=integer("machdep.xcpm.vectors_loaded_count");
-    if (getVector(fd,&initial)) return systemError("Reading the CPU power profile");
-    if (revision<=0 || revision!=integer("machdep.xcpm.vectors_loaded_count"))
+    *revision=integer("machdep.xcpm.vectors_loaded_count");
+    if (getVector(fd,initial)) return systemError("Reading the CPU power profile");
+    if (*revision<=0 || *revision!=integer("machdep.xcpm.vectors_loaded_count"))
         return fail("macOS changed its policy during inspection. Read EPP again.");
-    Values start={0};
-    const char *problem=inspect(&initial,&start);
+    const char *problem=inspect(initial,start);
     if (problem) return fail(problem);
-    Values defaults={0};
-    if (!appleDefaults(currentModel(),&initial,&defaults))
+    if (!appleDefaults(currentModel(),initial,defaults))
         return fail("The active frequency table does not match this Mac’s Apple profile. No change was made.");
+    return 0;
+}
+
+#if !defined(SHIFT_BOOT_ONLY) && !defined(SHIFT_SWITCH_ONLY)
+// A macOS override can mask every value below. Keep this command separate
+// from operate(), the EPP response format, and both persistence mechanisms.
+static int inspectOverrideTable(void) {
+    if (geteuid()!=0) return fail("Administrator approval is required.");
+    int observed=-1,after=-1,revision=0;
+    const char *problem=tableRequirements(&observed);
+    if (problem) return fail(problem);
+    if (observed<=0) return fail("The macOS override has cleared. Use Read EPP.");
+    int fd=open("/dev/xcpm",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    if (fd<0) return systemError("Opening the CPU power service");
+    Vector initial;
+    Values values={0},defaults={0};
+    int result=readSnapshot(fd,&initial,&revision,&values,&defaults);
+    if (!result && (!verify(fd,&initial,values) || tableRequirements(&after) ||
+                    after!=observed || revision!=integer("machdep.xcpm.vectors_loaded_count")))
+        result=fail("The CPU policy changed during inspection. Try again.");
+    close(fd);
+    if (result) return result;
+    printf("TABLE %d %u",observed,values.base);
+    for (int i=0;i<Count;i++) printf(" %u",values.qos[i]);
+    printf(" %d\n",revision);
+    return 0;
+}
+#endif
+
+// The boot target cannot dispatch power, installation or interactive commands.
+static int operate(int fd,bool readOnly,bool check,Values target,bool installing) {
+    Vector initial;
+    int revision=0;
+    Values start={0},defaults={0};
+    if (readSnapshot(fd,&initial,&revision,&start,&defaults)) return 1;
+    if (compatible()) return fail("macOS changed its CPU power mode during inspection. Try again.");
 #ifdef SHIFT_SWITCH
     if (preflightOnly) return 0;
 #endif
@@ -236,6 +268,7 @@ int main(int argc,char **argv) {
 int runPower(const char *sourceArg,const char *op);
 int main(int argc,char **argv) {
     bool installing=false;
+    if (argc==2 && !strcmp(argv[1],"inspect-table")) return inspectOverrideTable();
     if (argc==2 && !strcmp(argv[1],"diagnose")) {
         char name[64],release[64];
         Values defaults={0};

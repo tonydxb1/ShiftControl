@@ -19,6 +19,9 @@ enum CompatibilityReport {
             print("              Read EPP in the app to verify the live macOS table.")
         } else {
             print("Speed Shift   \(support.eppReason)")
+            if support.canInspectOverride {
+                print("              Optional read-only table inspection is available in the app.")
+            }
         }
         guard SystemInfo.intelMacBookPro else { return }
         print("CPU flags     \(shiftCPUOffersEPP() ? "HWP and EPP" : "no hardware EPP")")

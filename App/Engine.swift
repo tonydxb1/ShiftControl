@@ -33,17 +33,21 @@ struct ControlSupport: Equatable {
     let eppReason: String
     let lowPowerSupported: Bool
     let systemOverride: Int?
+    let canInspectOverride: Bool
     var supported: Bool { factoryEPP != nil }
 
-    init(factoryEPP:Int?, eppReason:String, lowPowerSupported:Bool, systemOverride:Int?=nil) {
+    init(factoryEPP:Int?, eppReason:String, lowPowerSupported:Bool, systemOverride:Int?=nil,
+         canInspectOverride:Bool=false) {
         self.lowPowerSupported=lowPowerSupported
         if let n=systemOverride, (1...255).contains(n) {
             self.factoryEPP=nil
             self.systemOverride=n
+            self.canInspectOverride=canInspectOverride
             self.eppReason="macOS reports an EPP override of \(n). ShiftControl pauses EPP changes until the override clears."
         } else {
             self.factoryEPP=factoryEPP
             self.systemOverride=nil
+            self.canInspectOverride=false
             self.eppReason=eppReason
         }
     }
@@ -53,7 +57,8 @@ struct ControlSupport: Equatable {
         var value: Int32 = -1, overrideValue: Int32 = -1
         if let message = shiftEPPStatus(&value,&overrideValue) {
             return ControlSupport(factoryEPP:nil,eppReason:String(cString:message),lowPowerSupported:power,
-                                  systemOverride:Int(overrideValue))
+                                  systemOverride:Int(overrideValue),
+                                  canInspectOverride:overrideValue>0 && shiftCanInspectOverride(overrideValue))
         }
         return ControlSupport(factoryEPP:Int(value),eppReason:"",lowPowerSupported:power)
     }
@@ -228,7 +233,39 @@ struct Reading: Codable, Equatable {
         return r
     }
 }
+// A masked table is an observation only. It cannot be decoded as a verified
+// Reading, persisted in preferences, used for a preset checkmark, or applied.
+struct TableSnapshot:Identifiable, Equatable {
+    let systemOverride:Int
+    let levels:[Int]
+    let revision:Int
+    var id:String { "\(systemOverride)-\(revision)" }
+
+    static func decode(_ text:String, expecting:Int) throws -> TableSnapshot {
+        let fields=text.split(whereSeparator: { $0.isWhitespace })
+        let failure=ControlError.failed("The override or workload table could not be verified. Inspect it again.")
+        guard fields.count==11, fields[0]=="TABLE", (1...255).contains(expecting),
+              fields[1]==String(expecting), let revision=Int32(fields[10]), revision>0,
+              fields[10]==String(revision) else { throw failure }
+        let levels=try fields[2...9].map { field -> Int in
+            guard let n=parseEPP(String(field)), field==String(n) else { throw failure }
+            return n
+        }
+        return TableSnapshot(systemOverride:expecting,levels:levels,revision:Int(revision))
+    }
+
+    func isCurrent(_ support:ControlSupport, revision:Int?) -> Bool {
+        support.canInspectOverride && support.systemOverride==systemOverride && self.revision==revision
+    }
+}
 enum Admin {
+    static func inspectTable() throws -> TableSnapshot {
+        let support=SystemInfo.support
+        guard support.canInspectOverride,let n=support.systemOverride else {
+            throw ControlError.failed("No inspectable macOS override is active.")
+        }
+        return try TableSnapshot.decode(invoke(["inspect-table"]),expecting:n)
+    }
     static func repairSwitch() throws -> Reading {
         guard SystemInfo.supported else {throw ControlError.failed(SystemInfo.eppReason)}
         let lines=try invoke(["switch-upgrade"]).split(whereSeparator:{ $0.isNewline })

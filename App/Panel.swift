@@ -182,6 +182,40 @@ struct HelpPanel: View {
     }
 }
 
+struct TableInspectionView: View {
+    let table:TableSnapshot
+    @Environment(\.presentationMode) private var presentation
+    private let names=["Base EPP","Background","Short real-time","Kernel",
+                       "Throughput 2","Throughput 3","Throughput 4","Throughput 5"]
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Text("macOS EPP override").font(.system(size:17,weight:.semibold))
+                Spacer()
+                Text(String(table.systemOverride)).font(.system(size:22,weight:.semibold,design:.rounded))
+                    .foregroundColor(Paint.orange)
+            }
+            Text("macOS controls EPP. These are the underlying workload settings. They may differ from the preference the CPU uses.")
+                .foregroundColor(Paint.muted).fixedSize(horizontal:false,vertical:true)
+            VStack(spacing:10) {
+                ForEach(names.indices,id:\.self) { i in
+                    HStack {
+                        Text(names[i])
+                        Spacer()
+                        Text(String(table.levels[i])).font(.system(size:13,weight:.semibold,design:.monospaced))
+                    }.accessibilityElement(children:.combine)
+                }
+            }.padding(16).background(RoundedRectangle(cornerRadius:12).fill(Paint.surface))
+            HStack {
+                Text("Read-only   ·   Revision \(table.revision)").foregroundColor(Paint.muted)
+                Spacer()
+                Button("Done") {presentation.wrappedValue.dismiss()}.keyboardShortcut(.defaultAction)
+            }
+        }.font(.system(size:13)).lineSpacing(2).padding(22).frame(width:380)
+            .background(Paint.base).foregroundColor(Paint.ink)
+    }
+}
+
 private struct MonitoringOverview: View {
     @ObservedObject var model:Dashboard
     private func detail(_ name:String,_ value:String) -> some View {
@@ -204,10 +238,20 @@ private struct MonitoringOverview: View {
             Label(model.access.systemOverride == nil ? "EPP controls unavailable" : "macOS controls EPP",systemImage:"info.circle")
                 .font(.system(size:15,weight:.semibold)).foregroundColor(Paint.orange)
             Text(model.access.eppReason).fixedSize(horizontal:false,vertical:true)
-            Text(model.access.lowPowerSupported
-                 ? "Use Low Power Mode below to adjust energy use for the current power source. macOS manages CPU speed."
-                 : "macOS manages CPU speed. You can still track CPU load and thermal state, and inspect any available sensor readings.")
-                .foregroundColor(Paint.muted).fixedSize(horizontal:false,vertical:true)
+            if model.access.canInspectOverride {
+                Button(action:model.inspectTable) {
+                    Label("Inspect workload table…",systemImage:"list.bullet")
+                        .font(.system(size:13,weight:.medium)).frame(maxWidth:.infinity).frame(height:34).contentShape(Rectangle())
+                }.buttonStyle(InsetButton(radius:12))
+                    .disabled(model.busy)
+                    .help("Read all eight underlying settings with administrator approval. No settings will change.")
+                    .sheet(item:$model.inspection) { TableInspectionView(table:$0) }
+            } else {
+                Text(model.access.lowPowerSupported
+                     ? "Use Low Power Mode below to adjust energy use for the current power source. macOS manages CPU speed."
+                     : "macOS manages CPU speed. You can still track CPU load and thermal state, and inspect any available sensor readings.")
+                    .foregroundColor(Paint.muted).fixedSize(horizontal:false,vertical:true)
+            }
             Spacer(minLength:0)
             if model.automation.exists {
                 Button(action:model.removeSwitching) {

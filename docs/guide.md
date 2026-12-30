@@ -6,6 +6,10 @@ Check the [model matrix and test instructions](compatibility.md) first. The main
 
 ShiftControl rechecks Speed Shift when the dashboard or menu opens, after wake, on power or policy changes and every five seconds while the controls are visible. A late-loading CPU service can enable the controls without restarting the app. When macOS reports an EPP override, the menu and dashboard show its value and pause changes. Auto Switch checks the assigned preset again once the override clears. An earlier confirmation cannot establish what macOS is using after that change. Low Power Mode is checked separately. Neither automatic service is required for these checks.
 
+When the dashboard offers **Inspect workload table…**, you can approve a read-only check while the macOS override is active. The sheet shows the override at the top and the base EPP and seven workload values below. For example, an override of 120 can appear above a base EPP of 128. Neither value establishes a clock speed. The helper opens the CPU device read-only and checks the table twice. A changed override, table or revision during inspection invalidates the result.
+
+The sheet closes when ShiftControl detects a wake, a different policy revision or a change in override status. It never sets a preset checkmark, changes the dial or saves a boot profile. You can skip the administrator prompt entirely by using **Check Compatibility.command** for the unprivileged report.
+
 After sleep, ShiftControl clears an earlier EPP confirmation even if the macOS revision counter stayed unchanged. **Read EPP** obtains a fresh confirmation. An active Auto Switch assignment can also confirm the value after wake. Your pending target remains editable.
 
 When a package or die reading is unavailable, the app checks individual cores. If only the nearby TC0P sensor responds, the chart reads **CPU proximity** and the menu reads **Near CPU**. The temperature graph restarts when switching between proximity and processor readings. The frequency trace continues.

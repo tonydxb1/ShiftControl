@@ -3,6 +3,9 @@
 #include <unistd.h>
 int main(int argc, char **argv){
     if(geteuid()==0) return 1;
+    if(argc==2 && !strcmp(argv[1],"inspect-table")) {
+        puts("TABLE 120 128 128 0 128 128 128 128 128 5"); return 0;
+    }
     if(argc==2 && !strcmp(argv[1],"switch-upgrade")) {
         puts("EPP 185 185 185 185 185 185 185 185 7"); puts("SWITCH UPDATED"); return 0;
     }

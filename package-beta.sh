@@ -14,7 +14,7 @@ for name in "$main" "$legacy" "$classic"; do
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/ShiftControl.app/Contents/Info.plist)" = "1.9"
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' 'Build/legacy-x86_64/ShiftControl Legacy.app/Contents/Info.plist')" = "10.5"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "13"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "14"
 for app in "Build/legacy-x86_64/ShiftControl Legacy.app" "Build/legacy-classic/ShiftControl Classic.app"; do
     test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 4
 done
@@ -30,7 +30,7 @@ ditto --noextattr --norsrc "Build/legacy-x86_64/ShiftControl Legacy.app" "$work/
 ditto --noextattr --norsrc "Build/legacy-classic/ShiftControl Classic.app" "$work/$classic/ShiftControl Classic.app"
 cp "Tests/Check Compatibility.command" "$work/$main/"
 cat > "$work/$main/Read Me.txt" <<'MAIN'
-SHIFTCONTROL 1.9 BETA  •  BUILD 13  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
+SHIFTCONTROL 1.9 BETA  •  BUILD 14  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
 
 First, open Check Compatibility.command beside the app. It prints a local
 report without an administrator prompt. Nothing is changed or uploaded.
@@ -43,6 +43,11 @@ override of 0 means macOS reports no override. A value from 1 to 255
 pauses EPP changes and appears in the menu and dashboard. On wake,
 a previous EPP reading clears until the app or Auto Switch verifies it.
 No background service is required to see live sensors.
+
+If macOS is overriding EPP and the dashboard offers Inspect workload table,
+you can view the eight underlying values with administrator approval. This
+optional check is read-only. The override can mask those settings. Please
+record the override separately from the table in any feedback.
 
 The main app is locally signed and has no Apple notarization. macOS may
 block it. Keep security protections enabled. Only use builds you trust.
@@ -58,7 +63,7 @@ services. No change is necessary to report compatibility.
 
 The earlier build 12 passed a live write and restore on one hardware
 configuration, an i9-9880H MacBookPro16,1 on Ventura 13.7.8 build 22H730.
-Build 13 writes have been simulated. Older CPUs without hardware EPP
+Build 14 writes have been simulated. Older CPUs without hardware EPP
 can monitor load and available sensors.
 
 For feedback, review the printed report and note what happened when you
@@ -88,8 +93,9 @@ No EPP controls, frequency reading, administrator access or services.
 
 This unsigned experimental app uses the system Python 2 and PyObjC that
 shipped with Leopard and Snow Leopard. It includes no Python runtime.
-The sample logic ran under Python 2.7 on Ventura. The original Python 2 menu
-and a real 32-bit Mac have not been tested. In Terminal, run
+The sample logic ran under Python 2.5.6 and 2.7.18 on Intel Ventura.
+The original Python 2 menu and a real 32-bit Mac remain untested.
+To print a sample in Terminal, run
 
     "./ShiftControl Classic.app/Contents/MacOS/ShiftControlClassic" --sample
 CLASSIC

@@ -46,6 +46,7 @@ final class Dashboard: ObservableObject {
     @Published var text = String(SystemInfo.factoryEPP ?? EPPPresets.defaults[.balanced])
     @Published var angleValue = SystemInfo.factoryEPP ?? EPPPresets.defaults[.balanced]
     @Published var reading: Reading?
+    @Published var inspection:TableSnapshot?
     @Published var busy = false {
         didSet { if oldValue && !busy { requestSupportRefresh(checkPower:true) } }
     }
@@ -252,6 +253,7 @@ final class Dashboard: ObservableObject {
         let prior=access
         SystemInfo.publish(next)
         access=next
+        if inspection?.isCurrent(next,revision:SystemInfo.revision)==false { inspection=nil }
         if next.systemOverride != nil {lastOverride=Date().timeIntervalSince1970}
         if prior.factoryEPP != next.factoryEPP {
             if reading != nil {clearReading()}
@@ -275,6 +277,7 @@ final class Dashboard: ObservableObject {
     private func observeWake(_ stamp:TimeInterval?) {
         guard let stamp,stamp>(seenWake ?? 0) else {return}
         seenWake=stamp
+        inspection=nil
         lastSwitch=nil
         lastAutomaticCheck=nil
         switchDeadline=nil
@@ -610,6 +613,7 @@ final class Dashboard: ObservableObject {
         loads=sampler.read()
     }
     private func invalidateStaleReading() {
+        if inspection?.isCurrent(access,revision:SystemInfo.revision)==false { inspection=nil }
         if !busy,let prior=reading, prior.revision != SystemInfo.revision {
             clearReading()
             if switchDeadline==nil {note="macOS reloaded its policy. Read EPP again."}
@@ -672,6 +676,35 @@ final class Dashboard: ObservableObject {
                     self.note="Low Power Mode \(enabled ? "on" : "off") for \(target.description)."
                 case .failure(ControlError.cancelled): self.note="Authorization cancelled."
                 case .failure(let error): self.trouble=error.localizedDescription
+                }
+            }
+        }
+        #endif
+    }
+    func inspectTable() {
+        guard !busy,!editingPresets,access.canInspectOverride else {return}
+        #if SNAPSHOT
+        previewActions.append(["inspect-table"])
+        #else
+        busy=true
+        note=nil
+        trouble=nil
+        let wake=seenWake
+        DispatchQueue.global(qos:.userInitiated).async {
+            let result=Result { try Admin.inspectTable() }
+            DispatchQueue.main.async {
+                self.busy=false
+                switch result {
+                case .success(let table):
+                    guard self.seenWake==wake,
+                          table.isCurrent(self.access,revision:SystemInfo.revision),
+                          SystemInfo.int("machdep.xcpm.epp_override")==table.systemOverride else {
+                        self.note="The CPU policy changed. Inspect the table again."
+                        return
+                    }
+                    self.inspection=table
+                case .failure(ControlError.cancelled):self.note="Authorization cancelled."
+                case .failure(let error):self.trouble=error.localizedDescription
                 }
             }
         }
