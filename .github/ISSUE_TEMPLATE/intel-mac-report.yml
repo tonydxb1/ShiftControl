@@ -1,0 +1,62 @@
+name: Intel MacBook Pro test report
+description: Share a ShiftControl 1.9 beta result, including successful tests and missing features.
+title: "[1.9 beta] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! One report per Mac and OS build helps us track compatibility.
+        Add your model and result to the title, for example **MacBookPro15,2 · sensors working**.
+
+        The [read-only check](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) is enough. You can report a blocked launch, too. No administrator approval or changes to your Mac are required.
+  - type: dropdown
+    id: package
+    attributes:
+      label: Which build did you try?
+      options:
+        - ShiftControl 1.9 beta (build 12)
+        - Legacy (Intel 64-bit)
+        - Classic (Core Duo)
+        - Built from source (include the commit below)
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did the test go?
+      options:
+        - Read-only report completed
+        - Everything I tried worked
+        - EPP was unavailable or disabled
+        - A sensor was missing or looked wrong
+        - The app or compatibility check would not start
+        - I saw an error, a crash or another problem
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility report or Mac details
+      description: Paste the output of Check Compatibility.command. If unavailable, enter the model identifier, processor and macOS version with build number, as far as you know them.
+      placeholder: "MacBookPro16,1 · Core i9-9880H · macOS 13.7.8 (22H730)"
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: observations
+    attributes:
+      label: What did you observe?
+      description: Include the exact error or disabled reason if you saw one. Did CPU load, GHz and temperature update? Mention any patched OS or other CPU utility if relevant.
+      placeholder: "On battery, load and temperature updated. Active speed stayed unavailable for 30 seconds."
+  - type: textarea
+    id: power
+    attributes:
+      label: Optional power tests
+      description: Only if already tested, describe Read EPP, Low Power Mode, wake, reboot or a charger change. Include the power source, target, verified reading before and after, and steps to reproduce.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Public report
+      options:
+        - label: I reviewed this report and removed serial numbers, personal paths, passwords and other private information.
+          required: true

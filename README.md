@@ -7,13 +7,18 @@
 <p align="center">Set Intel Speed Shift preferences from the macOS menu bar.</p>
 
 <p align="center">
-  <a href="https://github.com/TonixDD/ShiftControl/releases/download/v1.8/ShiftControl-1.8-macOS-Intel.zip"><strong>Download 1.8 for Intel Mac</strong></a> ·
-  <a href="https://github.com/TonixDD/ShiftControl/releases/tag/v1.8">Release notes and checksum</a> ·
+  <a href="https://github.com/tonydxb1/ShiftControl/releases/download/v1.8/ShiftControl-1.8-macOS-Intel.zip"><strong>Download 1.8 for Intel Mac</strong></a> ·
+  <a href="https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8">Release notes and checksum</a> ·
   <a href="docs/guide.md">User guide</a>
 </p>
 
+> [!NOTE]
+> **Testing an Intel MacBook Pro?** [Download ShiftControl 1.9 beta](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) and try the read-only compatibility check. It requires no administrator password and uploads nothing. [Report a success or problem](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml) · [See the model matrix](https://github.com/tonydxb1/ShiftControl/blob/v1.9-beta/docs/compatibility.md)
+>
+> The beta checks 14 model identifiers for possible Speed Shift support. Only the i9 configuration below has passed a live write and restore. Experimental read-only builds are available for older Intel MacBook Pros.
+
 > [!IMPORTANT]
-> **Only one configuration is supported.** ShiftControl 1.8 requires a `MacBookPro16,1` with an Intel Core i9-9880H and macOS Ventura 13.7.8 **build 22H730**. The CPU controls check this configuration before making changes. Other Intel models, other OS builds and Apple silicon are unsupported.
+> **Stable 1.8 requirements** — ShiftControl 1.8 requires a `MacBookPro16,1` with an Intel Core i9-9880H and macOS Ventura 13.7.8 **build 22H730**. The CPU controls check this configuration before making changes. Other Intel models, other OS builds and Apple silicon are unsupported in 1.8.
 
 ![ShiftControl dashboard with an EPP dial, three editable presets, CPU load, frequency and temperature](docs/dashboard.png)
 
@@ -40,7 +45,7 @@ The app reads the macOS CPU policy. It cannot verify the EPP register on each lo
 ## Getting started
 
 1. Confirm the model, processor and OS build with the read-only commands below.
-2. Download the ZIP and its `.sha256` file from the [release](https://github.com/TonixDD/ShiftControl/releases/tag/v1.8). In the download directory, run `shasum -a 256 -c ShiftControl-1.8-macOS-Intel.zip.sha256`.
+2. Download the ZIP and its `.sha256` file from the [release](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8). In the download directory, run `shasum -a 256 -c ShiftControl-1.8-macOS-Intel.zip.sha256`.
 3. Extract the ZIP, move **ShiftControl.app** to Applications and open it. This build is ad-hoc signed and has no Apple notarization. macOS may block the download. You can also [build from source](#build-from-source).
 4. Choose **Read EPP** first. When ready, choose a preset or enter a value, click **Apply EPP** and approve the macOS prompt. Use **Apple defaults** to restore the stock EPP profile.
 
@@ -67,7 +72,7 @@ Auto Switch and Restore EPP at boot are optional system services. Enabling them 
 The release was built on an Intel Mac with Xcode 15.2. The scripts use the selected macOS SDK and do not fetch dependencies. The test suite also needs Python 3 and the supported Mac’s system profile.
 
 ```sh
-git clone https://github.com/TonixDD/ShiftControl.git
+git clone https://github.com/tonydxb1/ShiftControl.git
 cd ShiftControl
 ./build.sh
 ./test.sh
