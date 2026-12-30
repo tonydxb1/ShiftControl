@@ -5,8 +5,8 @@ export LC_ALL=C
 cd "$(dirname "$0")"
 mkdir -p Build
 work="$(mktemp -d Build/IntelBeta.XXXXXXXX)"
-main=ShiftControl-1.9-beta-Intel
-legacy=ShiftControl-Legacy-Intel64
+main=ShiftControl-1.9-beta-14-Intel
+legacy=ShiftControl-Legacy-5-Intel64
 native="Build/legacy-x86_64/ShiftControl Legacy.app"
 bits="64-bit Intel"
 archs=(x86_64)
@@ -16,12 +16,12 @@ if [[ $# != 0 ]]; then
         exit 2
     fi
     native="$2/ShiftControl Legacy.app"
-    legacy=ShiftControl-Legacy-Intel
+    legacy=ShiftControl-Legacy-5-Intel
     bits="32-bit and 64-bit Intel"
     archs=(i386 x86_64)
     cmp Legacy/Runtime-notice.txt "$native/Contents/Resources/Runtime-notice.txt"
 fi
-classic=ShiftControl-Classic-CoreDuo
+classic=ShiftControl-Classic-5-CoreDuo
 for name in "$main" "$legacy" "$classic"; do
     mkdir "$work/$name"
     cp LICENSE "$work/$name/LICENSE.txt"
@@ -47,6 +47,11 @@ ditto --noextattr --norsrc Build/ShiftControl.app "$work/$main/ShiftControl.app"
 ditto --noextattr --norsrc "$native" "$work/$legacy/ShiftControl Legacy.app"
 if [[ "${#archs[@]}" == 2 ]]; then
     cp Legacy/Runtime-notice.txt "$work/$legacy/"
+    runtime="$work/$legacy/Apple-Csu-88"
+    mkdir "$runtime"
+    cp "$2"/Apple-Csu-88/{crt.c,start.s,dyld_glue.s} "$runtime/"
+    cp Legacy/Licenses/APSL-{1.1,2.0}.txt Legacy/Csu-88.sha256 "$runtime/"
+    (cd "$runtime"; shasum -a 256 -c Csu-88.sha256)
 fi
 ditto --noextattr --norsrc "Build/legacy-classic/ShiftControl Classic.app" "$work/$classic/ShiftControl Classic.app"
 cp "Tests/Check Compatibility.command" "$work/$main/"
@@ -107,6 +112,15 @@ enabled. To print a local sample in Terminal, run
 
     "./ShiftControl Legacy.app/Contents/MacOS/ShiftControlLegacy" --sample
 LEGACY
+if [[ "${#archs[@]}" == 2 ]]; then
+    cat >> "$work/$legacy/Read Me.txt" <<'NOTICE'
+
+The Apple-Csu-88 folder contains the complete unmodified Apple startup
+source used by this app and both Apple Public Source Licenses. See
+Runtime-notice.txt for file attribution. The build script is available at
+https://github.com/tonydxb1/ShiftControl/blob/v1.9-beta/Legacy/build-universal.sh
+NOTICE
+fi
 cat > "$work/$classic/Read Me.txt" <<'CLASSIC'
 SHIFTCONTROL CLASSIC  •  BUILD 5  •  EARLY INTEL MACS  •  MAC OS X 10.5 AND 10.6
 

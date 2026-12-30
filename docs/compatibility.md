@@ -6,9 +6,9 @@
 ./ShiftControl.app/Contents/MacOS/ShiftControl --compatibility
 ```
 
-[Public beta • build 12](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
+[Public beta • build 14](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
 
-Include the build number in the issue title. If the public form only lists build 12, choose **Built from source** for this local build and put **1.9 build 14** in the title. Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
+Select the build you tried in the report form and include its number in the title. Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
 
 | Mac and system | Choose this build | What to expect |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Include the build number in the issue title. If the public form only lists build
 | Intel MacBook Pro running Mac OS X 10.5 through macOS 10.15, including 32-bit Core Duo | ShiftControl Legacy build 5, combined Intel ZIP | Read-only native menu bar monitor. Temperature depends on exposed sensors. GHz requires a 64-bit process with compatible counters |
 | Alternative for Mac OS X 10.5–10.6 | ShiftControl Classic build 5 | Experimental menu bar monitor using the system Python and PyObjC. No GHz display |
 
-The combined Legacy app and Classic build 5 are local test packages. The published 1.9 beta has a 64-bit-only Legacy build. For a 32-bit Mac using the public release choose Classic. If you have the new combined package, open **ShiftControl Legacy.app** first and report whether it starts and the menu readings update.
+On older systems, try [Legacy 5](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-5-Intel.zip) first, including on a 32-bit Core Duo. If it fails to open on Leopard or Snow Leopard, try [Classic 5](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Classic-5-CoreDuo.zip) and report both results.
 
 Find your [Mac model identifier](https://support.apple.com/en-au/108052) with `sysctl -n hw.model`. Mac OS X Tiger and Apple silicon are outside these builds. Legacy and Classic cannot set EPP. Earlier CPUs without [Intel hardware-controlled performance states and the EPP feature](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=462) cannot use the 0–255 control. Enhanced SpeedStep is a separate capability managed by macOS.
 
@@ -77,9 +77,9 @@ Only run an administrator command for code you trust. No administrator command i
 
 ## Evidence for this beta
 
-- **Published build 12** on the physical MacBookPro16,1. The earlier helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report returned active frequency across 16 threads and CPU temperature. A second build with the optional frequency library deliberately unavailable still showed CPU load, temperature and EPP eligibility. No beta job was installed.
+- **Earlier build 12** on the physical MacBookPro16,1. The earlier helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report returned active frequency across 16 threads and CPU temperature. A second build with the optional frequency library deliberately unavailable still showed CPU load, temperature and EPP eligibility. No beta job was installed.
 - **Local build 13** on the same Mac. The read-only check found all three Apple vectors, a seven-step table and a live override of zero. Five consecutive samples returned active speed across 16 threads and temperature. The two older monitors also returned CPU load, power source and temperature on Ventura. The build 13 helper was tested with simulated writes only.
-- **Local build 14** on the same Mac. The packaged report found all three vectors and a live override of zero. Five consecutive sensor samples returned GHz across 16 threads and TCXC temperature. A live override was unavailable for testing. Override inspection and all writes were simulated. The simulated helper opened the device read-only, checked the table twice and left the saved startup profile unchanged. It rejected a changed override or revision during inspection. The preview verified that a wake or a new override clears the sheet without changing the pending EPP.
+- **Published build 14** on the same Mac. The packaged report found all three vectors and a live override of zero. Five consecutive sensor samples returned GHz across 16 threads and TCXC temperature. A live override was unavailable for testing. Override inspection and all writes were simulated. The simulated helper opened the device read-only, checked the table twice and left the saved startup profile unchanged. It rejected a changed override or revision during inspection. The preview verified that a wake or a new override clears the sheet without changing the pending EPP.
 - **Simulated override transitions** covered a macOS override that restores the factory table without changing the revision counter. Auto Switch retired its earlier confirmation, made no request to the CPU device during the override, restored the assignment once the override cleared, and preserved a separate manual adjustment.
 - Offline tests exercised 41 Apple vector entries on a simulated XCPM device. Those 41 entries contain 26 distinct byte sequences. Tests covered every EPP value from 0 to 255, forced reapplication, restore, helper failures, power transitions, simulated wake, startup, overrides and rollback. Tests for the four entries on MacBookPro15,4 and 16,3 also covered apply, reapply, check and restore with the truncated scale in all three affected positions. The model tests include all 27 earlier Intel identifiers. No Apple resource data is packaged.
 - The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware.

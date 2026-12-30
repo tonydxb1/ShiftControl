@@ -19,15 +19,14 @@ sed 's/MIN_OS/10.5/' Legacy/Info.plist > "$app/Contents/Info.plist"
 cp Icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Legacy/Runtime-notice.txt "$app/Contents/Resources/"
 
-# The 10.5 runtime predates LC_MAIN. These exact Apple sources supply the
-# entry point, program variables and dyld glue missing from current i386 SDKs.
+# Build from the same unmodified source files shipped beside the app.
+mkdir "$work/Apple-Csu-88"
+cp "$csu"/{crt.c,start.s,dyld_glue.s} "$work/Apple-Csu-88/"
+csu="$PWD/$work/Apple-Csu-88"
+manifest="$PWD/Legacy/Csu-88.sha256"
 (
     cd "$csu"
-    shasum -a 256 -c - <<'FILES'
-98a4c0765ed0e1785a914abdd84892243d0b6f4b1295fdfb439b9349269897c6  crt.c
-b5a7b2b43c057c1290359a473ed00a501af81f169968a9be7d2ea8acec1c9e93  dyld_glue.s
-54f31aa7297d465159d3d8f93ca761ab6e7eb98a438fcaa0029602d73e41848a  start.s
-FILES
+    shasum -a 256 -c "$manifest"
 )
 frameworks="$sdk/System/Library/Frameworks"
 interfaces=(

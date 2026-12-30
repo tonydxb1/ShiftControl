@@ -7,20 +7,26 @@
 <p align="center">Set Intel Speed Shift preferences from the macOS menu bar.</p>
 
 <p align="center">
-  <a href="https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta"><strong>Public 1.9 beta · build 12</strong></a> ·
+  <a href="https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta"><strong>Download 1.9 beta · build 14</strong></a> ·
   <a href="https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml">Report a test result</a> ·
   <a href="docs/guide.md">User guide</a>
 </p>
 
 ## Intel MacBook Pro compatibility beta
 
-**ShiftControl 1.9 beta (local build 14)** targets Intel MacBook Pros on macOS 11 and later. Two [read-only monitors](Legacy/README.md) target older systems. The main app detects Speed Shift EPP, Low Power Mode and live sensors separately. Check the [model matrix](docs/compatibility.md) before trying CPU controls.
+| macOS on your Intel MacBook Pro | Download one ZIP | First test |
+| --- | --- | --- |
+| **11 Big Sur or newer** | [**ShiftControl 1.9 beta · build 14**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-1.9-beta-14-Intel.zip) | Run **Check Compatibility.command**. Then try the dashboard and menu bar. |
+| **10.5 Leopard through 10.15 Catalina** | [**Legacy · build 5**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-5-Intel.zip) | Open the native monitor and click the CPU percentage. The same app covers 32-bit Core Duo and 64-bit Intel. |
+| **10.5 or 10.6 only, if Legacy won’t start** | [**Classic · build 5**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Classic-5-CoreDuo.zip) | Try the fallback monitor. It needs Apple’s system Python 2 and PyObjC. |
+
+[How to test and report your results](docs/release-1.9-beta.md) · [Model compatibility](docs/compatibility.md) · [Older Intel monitors](Legacy/README.md)
 
 **Only MacBookPro16,1 with an i9-9880H on Ventura 13.7.8 build 22H730 has passed a live EPP test, using build 12.** Build 14 uses simulated EPP writes across Apple profiles for 14 candidate model identifiers. Earlier MacBook Pros without hardware EPP can use the monitor.
 
 On eligible Macs where macOS overrides EPP, build 14 adds **Inspect workload table**. It shows the system override and the eight underlying values separately. Viewing the table requires administrator approval. All EPP changes stay paused while the override is active.
 
-The local [Legacy build 5](Legacy/README.md) includes an optional combined 32-bit and 64-bit Intel app for Mac OS X 10.5 or later. It monitors CPU load, power and available sensors without Python. Physical testing on a Core Duo is still needed. The public release contains the earlier 64-bit Legacy monitor and a separate Classic build.
+Legacy and Classic are read-only monitors. Physical testing on a Core Duo is still needed.
 
 The [stable 1.8 release](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8) targets that exact i9 configuration.
 
@@ -48,7 +54,7 @@ The app reads the macOS CPU policy. It cannot verify the EPP register on each lo
 
 ## Test 1.9 beta
 
-1. Build from the source below for the latest changes or choose a [published test build](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) and extract the whole ZIP. Public build 12 predates the override display and new sensor fallbacks. The main app and Legacy are ad-hoc signed. Classic is unsigned. None are notarized. Keep macOS security protections enabled and only run code you trust.
+1. Choose the ZIP for your macOS version above and extract the entire folder. The main app and Legacy are ad-hoc signed. Classic is unsigned. None are notarized. Keep macOS security protections enabled and only run code you trust.
 2. On macOS 11 or later, open **Check Compatibility.command** beside **ShiftControl.app** or run the command below in the extracted folder. The check needs no password, changes no settings and uploads nothing.
 3. [Share the result](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml) after reviewing the text. Successes, unavailable controls and errors all help. You can stop here.
 4. To explore the dashboard, quit other copies first. Keep your existing app if it installed any services. See the [guide](docs/guide.md#before-upgrading-or-uninstalling) before switching builds.

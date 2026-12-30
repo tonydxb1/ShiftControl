@@ -4,7 +4,9 @@
 
 Extract the ZIP, open **ShiftControl Legacy.app** and click the CPU percentage. The first reading takes about two seconds. A Core Duo can show CPU load, power and available temperature readings. The GHz display requires the 64-bit executable and compatible counters. On Leopard and Snow Leopard, **Classic** offers a second way to try the monitor if Legacy fails to launch.
 
-The public 1.9 beta contains an earlier, 64-bit-only Legacy release. The combined 32-bit and 64-bit executable is a separate local test build. Please include the build number, Mac identifier, system version and any error in a [compatibility report](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml).
+[Download Legacy 5 for 32-bit and 64-bit Intel](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-5-Intel.zip) · [Classic 5 for 10.5–10.6](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Classic-5-CoreDuo.zip)
+
+The Legacy ZIP includes Apple’s original Csu-88 startup sources and both Apple Public Source Licenses in the **Apple-Csu-88** folder. Please include the build number, Mac identifier, system version and any error in a [compatibility report](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml).
 
 ## Classic for Leopard and Snow Leopard
 
