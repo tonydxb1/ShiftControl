@@ -2,11 +2,11 @@
 
 **Legacy** is a native menu bar monitor for Intel MacBook Pros running Mac OS X 10.5 or later. The combined Intel ZIP includes both i386 and x86_64 in one executable. The Mac selects the architecture at launch. It uses Cocoa and IOKit, needs no Python or developer tools and runs as an ordinary user. It never writes CPU preferences, installs services or calls the ShiftControl helper.
 
-**Build 6 is a local development build.** The public downloads below are build 5. Build 6 retries known temperature sensors on every sample, even if the first value was invalid. It shows a separate CPU speed limit if macOS publishes one.
+**Legacy build 6** retries known temperature sensors on every sample, even if the first value was invalid. It shows a separate CPU speed limit if macOS publishes one.
 
 Extract the ZIP, open **ShiftControl Legacy.app** and click the CPU percentage. The first reading takes about two seconds. A Core Duo can show CPU load, power and available temperature readings. The GHz display requires the 64-bit executable and compatible counters. On Leopard and Snow Leopard, **Classic** offers a second way to try the monitor if Legacy fails to launch.
 
-[Download Legacy 5 for 32-bit and 64-bit Intel](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-5-Intel.zip) · [Classic 5 for 10.5–10.6](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Classic-5-CoreDuo.zip)
+[Download Legacy 6 for 32-bit and 64-bit Intel](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-6-Intel.zip) · [Classic 5 for 10.5–10.6](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Classic-5-CoreDuo.zip)
 
 The Legacy ZIP includes Apple’s original Csu-88 startup sources and both Apple Public Source Licenses in the **Apple-Csu-88** folder. Please include the build number, Mac identifier, system version and any error in a [compatibility report](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml).
 

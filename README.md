@@ -7,7 +7,7 @@
 <p align="center">Set Intel Speed Shift preferences from the macOS menu bar.</p>
 
 <p align="center">
-  <a href="https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta"><strong>Download 1.9 beta · build 14</strong></a> ·
+  <a href="https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta"><strong>Download 1.9 beta · build 16</strong></a> ·
   <a href="https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml">Report a test result</a> ·
   <a href="docs/guide.md">User guide</a>
 </p>
@@ -16,19 +16,17 @@
 
 | macOS on your Intel MacBook Pro | Download one ZIP | First test |
 | --- | --- | --- |
-| **11 Big Sur or newer** | [**ShiftControl 1.9 beta · build 14**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-1.9-beta-14-Intel.zip) | Run **Check Compatibility.command**. Then try the dashboard and menu bar. |
-| **10.5 Leopard through 10.15 Catalina** | [**Legacy · build 5**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-5-Intel.zip) | Open the native monitor and click the CPU percentage. The same app covers 32-bit Core Duo and 64-bit Intel. |
+| **11 Big Sur or newer** | [**ShiftControl 1.9 beta · build 16**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-1.9-beta-16-Intel.zip) | Run **Check Compatibility.command**. Then try the dashboard and menu bar. |
+| **10.5 Leopard through 10.15 Catalina** | [**Legacy · build 6**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-6-Intel.zip) | Open the native monitor and click the CPU percentage. The same app covers 32-bit Core Duo and 64-bit Intel. |
 | **10.5 or 10.6 only, if Legacy won’t start** | [**Classic · build 5**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Classic-5-CoreDuo.zip) | Try the fallback monitor. It needs Apple’s system Python 2 and PyObjC. |
 
 [How to test and report your results](docs/release-1.9-beta.md) · [Model compatibility](docs/compatibility.md) · [Older Intel monitors](Legacy/README.md)
 
-**Only MacBookPro16,1 with an i9-9880H on Ventura 13.7.8 build 22H730 has passed a live EPP test, using build 12.** Build 14 uses simulated EPP writes across Apple profiles for 14 candidate model identifiers. Earlier MacBook Pros without hardware EPP can use the monitor.
+**Build 16** retries the initial read if macOS is still loading its CPU policy at startup. It clears stale EPP confirmations after wake, preserves manual overrides and checks workload scales on MacBookPro15,4 and 16,3 before allowing a change. When macOS overrides EPP, writes pause and eligible Macs can use **Inspect workload table** to view the underlying settings.
 
-On eligible Macs where macOS overrides EPP, build 14 adds **Inspect workload table**. It shows the system override and the eight underlying values separately. Viewing the table requires administrator approval. All EPP changes stay paused while the override is active.
+**Legacy 6** checks recovering CPU temperature sensors on the next sample and shows the CPU speed limit when macOS reports one. Legacy and Classic are read-only monitors. Physical testing on a Core Duo is still needed.
 
-**Building from this source produces build 16.** The GitHub beta downloads above remain at build 14. Build 16 retries early startup reads if the CPU service is still loading. It also rejects inconsistent workload scales on MacBookPro15,4 and 16,3, discards stale confirmations after sleep and respects manual overrides. See the [testing notes](docs/compatibility.md#evidence-for-this-beta).
-
-**Legacy build 6** is available from this source. It picks up recovering CPU temperature sensors on the next sample and shows a separate CPU speed limit when macOS reports one. The public Legacy and Classic downloads are still build 5. Both are read-only monitors. Physical testing on a Core Duo is still needed.
+**Testing status** — Build 16 passed read-only checks on an i9-9880H MacBookPro16,1 running Ventura 13.7.8 (22H730). EPP writes were simulated across 41 Apple profiles for 14 candidate model identifiers. Only the earlier build 12 has passed a live write and restore on that one configuration. See the [testing notes](docs/compatibility.md#evidence-for-this-beta).
 
 The [stable 1.8 release](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8) targets that exact i9 configuration.
 
