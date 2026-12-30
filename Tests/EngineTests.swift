@@ -17,6 +17,20 @@ import Foundation
             precondition(!profile.matchesFactory(base+1))
             precondition(!Reading(levels:Array(repeating:base,count:8),revision:5).matchesFactory(base))
         }
+        let original=SystemInfo.support
+        let absent=ControlSupport(factoryEPP:nil,eppReason:"Waiting for XCPM",lowPowerSupported:true)
+        SystemInfo.publish(absent)
+        precondition(!SystemInfo.supported && SystemInfo.lowPowerSupported && SystemInfo.eppReason==absent.eppReason)
+        for base in [144,146,128] {
+            SystemInfo.publish(ControlSupport(factoryEPP:base,eppReason:"",lowPowerSupported:false))
+            precondition(SystemInfo.supported && !SystemInfo.lowPowerSupported)
+            let fields=[base,base,0,base,base,base,base,base].map(String.init).joined(separator:" ")
+            let response=try Reading.decode("EPP \(fields) 2",for:.restore)
+            precondition(response.isStock && response.value==base)
+            SystemInfo.publish(absent)
+            precondition(!response.isStock && (try? Reading.decode("EPP \(fields) 2",for:.restore))==nil)
+        }
+        SystemInfo.publish(original)
         let stock="EPP 128 128 0 128 128 128 128 128 3"
         let r=try Reading.decode(stock,for:.restore)
         precondition(r.isStock && r.value==128 && !r.isUniform)
@@ -37,7 +51,17 @@ import Foundation
         for bad in ["","SC1 other \(stock)\n",payload+"0","SC1 \(uuid) EPP 256 0 0 0 0 0 0 0 1\n"] {
             precondition(StartupRecord.parse(bad)==nil)
         }
-        print("Passed startup status, boot UUID, revision and record validation.")
+        for time:TimeInterval? in [nil,0,-1,99,102,Double.nan,Double.infinity] {
+            let item=StartupRecord.parse(payload,modifiedAt:time)!
+            precondition(!item.verifiedSinceWake(uuid,3,wake:100,now:100))
+        }
+        let current=StartupRecord.parse(payload,modifiedAt:100)!
+        precondition(current.verifiedSinceWake(uuid,3,wake:100,now:101))
+        precondition(current.verifiedSinceWake(uuid,3,wake:nil,now:101))
+        precondition(!current.verifiedSinceWake(uuid,4,wake:100,now:101))
+        precondition(!current.verifiedSinceWake(uuid,3,wake:100.01,now:101))
+        precondition(!current.verifiedSinceWake(nil,3,wake:100,now:101))
+        print("Passed runtime control recovery, board defaults, wake timestamps, startup UUID and revision validation.")
         #if TEST_TRANSPORT
         // Linked with an unprivileged script and a fake executable. No device I/O.
         precondition(SystemInfo.supported && SystemInfo.lowPowerSupported)

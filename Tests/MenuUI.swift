@@ -121,3 +121,57 @@ func exerciseMenu(delegate:Delegate) {
     }
     next()
 }
+
+// Hidden preview. Administrator actions are intercepted by the SNAPSHOT build.
+func exerciseCompatibility(delegate:Delegate) {
+    precondition(Bundle.main.bundleIdentifier == "local.shiftcontrol.intel.preview")
+    let model=delegate.model!, controller=delegate.status!, menu=controller.menu
+    let edit=NSApp.mainMenu!.items[0].submenu!.item(withTitle:"Edit Presets…")!
+    let original=model.access
+    let absent=ControlSupport(factoryEPP:nil,eppReason:"Waiting for XCPM",lowPowerSupported:false)
+    let overridden=ControlSupport(factoryEPP:nil,eppReason:"System override",lowPowerSupported:true)
+    let ready=ControlSupport(factoryEPP:146,eppReason:"",lowPowerSupported:true)
+    let base=Reading(levels:Array(repeating:185,count:8),revision:SystemInfo.revision ?? 1)
+    model.prepareControlTests()
+    model.startup = .off
+    func expectRows(_ state:ControlSupport) {
+        model.previewAccess(state)
+        controller.menuWillOpen(menu)
+        let rows=menu.items.filter {($0.representedObject as? String) != nil}
+        precondition(rows.count==3)
+        precondition(rows.allSatisfy {$0.isHidden != state.supported && $0.isEnabled == state.supported})
+        precondition(edit.isHidden != state.supported)
+        for title in ["Read EPP…","Edit Presets…"] {
+            let row=menu.item(withTitle:title)!
+            precondition(row.isHidden != state.supported && row.isEnabled==state.supported)
+        }
+        precondition(menu.item(withTitle:state.lowPowerSupported ? "Low Power Mode" : "Low Power Mode unavailable") != nil)
+        precondition(model.access==state && SystemInfo.support==state)
+        controller.menuDidClose(menu)
+    }
+    model.edit("73")
+    expectRows(absent)
+    expectRows(ready)
+    precondition(model.number==73 && SystemInfo.factoryEPP==146)
+    model.reading=base
+    expectRows(overridden)
+    precondition(model.reading==nil && model.number==73 && model.access.lowPowerSupported)
+    model.applyManually(185)
+    precondition(model.previewActions.isEmpty)
+    expectRows(ready)
+    model.reading=base
+    model.previewWake(readAt:119,wakeAt:120)
+    precondition(model.reading==nil && model.number==73)
+    model.reading=base
+    model.previewWake(readAt:nil,wakeAt:120)
+    precondition(model.reading==nil)
+    model.reading=base
+    model.previewWake(readAt:121,wakeAt:120)
+    precondition(model.reading==base && model.number==73)
+    expectRows(original)
+    precondition(model.previewActions.isEmpty && model.previewPowerRequest==nil && model.previewStartupRequest==nil)
+    controller.remove()
+    print("Passed runtime menu recovery, override, dial preservation, stale wake reads and fresh post-wake confirmation.")
+    fflush(stdout)
+    exit(0)
+}

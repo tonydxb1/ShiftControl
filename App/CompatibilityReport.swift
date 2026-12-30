@@ -5,8 +5,9 @@ import Foundation
 enum CompatibilityReport {
     static func printReport() {
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "development"
+        let build=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "local"
         let os=ProcessInfo.processInfo.operatingSystemVersion
-        print("ShiftControl \(version) • Read-only compatibility report")
+        print("ShiftControl \(version) (\(build)) • Read-only compatibility report")
         print("Mac model     \(SystemInfo.machine)")
         print("macOS         \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) (\(SystemInfo.build))")
         print("CPU           \(SystemInfo.cpu)")
@@ -19,6 +20,17 @@ enum CompatibilityReport {
             print("Speed Shift   \(SystemInfo.eppReason)")
         }
         guard SystemInfo.intelMacBookPro else { return }
+        let count=shiftAppleProfileCount()
+        print("CPU flags     \(shiftCPUOffersEPP() ? "HWP and EPP" : "no hardware EPP")")
+        if count>=0 {
+            print("Profiles      Board matched, \(count) compatible Apple vectors")
+            func state(_ key:String) -> String {
+                SystemInfo.int("machdep.xcpm."+key).map(String.init) ?? "unavailable"
+            }
+            print("XCPM          mode \(state("mode")), PCPS \(state("pcps_mode")), EPP override \(state("epp_override"))")
+        } else {
+            print("Profiles      No matching board in the EPP model list")
+        }
         let load=LoadSampler(), clock=IntelFrequency(), sensor=CPUTemperature()
         _=load.read()
         _=clock.readGHz()

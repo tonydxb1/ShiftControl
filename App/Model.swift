@@ -2,6 +2,14 @@ import SwiftUI
 import Combine
 
 final class Dashboard: ObservableObject {
+    @Published private(set) var access=SystemInfo.support
+    private var seenWake=SwitchReport.lastWake
+    private var seenRevision=SystemInfo.revision
+    private var probeRunning=false
+    private var pendingProbe=false
+    private var wakeObserver:NSObjectProtocol?
+    private static let probeQueue=DispatchQueue(label:"local.shiftcontrol.intel.availability",qos:.utility)
+    private var initialTarget=SystemInfo.factoryEPP ?? EPPPresets.defaults[.balanced]
     @Published private(set) var presets = EPPPresets.load()
     @Published private var pickedPreset: PresetKind?
     @Published var editingPresets = false
@@ -10,7 +18,7 @@ final class Dashboard: ObservableObject {
     @Published private(set) var automaticIssue:String?
     @Published private var lastAutomaticCheck:TimeInterval?
     private var assignedEPP:Int? {
-        guard SystemInfo.supported,let supply else {return nil}
+        guard access.supported,let supply else {return nil}
         return automation.rules?.value(for:supply)
     }
     var verificationLabel:String {
@@ -28,20 +36,22 @@ final class Dashboard: ObservableObject {
     private var manualVerification:TimeInterval?
     private var invalidatedReading:Reading?
     // A suggested starting target is distinct from a confirmed policy reading.
-    private static let initialTarget=SystemInfo.factoryEPP ?? EPPPresets.defaults[.balanced]
-    @Published var text = String(Dashboard.initialTarget)
-    @Published var angleValue = Dashboard.initialTarget
+    @Published var text = String(SystemInfo.factoryEPP ?? EPPPresets.defaults[.balanced])
+    @Published var angleValue = SystemInfo.factoryEPP ?? EPPPresets.defaults[.balanced]
     @Published var reading: Reading?
-    @Published var busy = false
+    @Published var busy = false {
+        didSet { if oldValue && !busy { requestSupportRefresh(checkPower:true) } }
+    }
     @Published var note: String?
     @Published var trouble: String?
     @Published var loads = [Double]()
-    @Published var source = SystemInfo.battery()
+    @Published var source = SystemInfo.battery().display
     @Published var thermal = ProcessInfo.processInfo.thermalState
-    @Published var lowPower = SystemInfo.lowPowerEnabled
-    var canChangePower:Bool { SystemInfo.lowPowerSupported && supply != nil && !busy }
+    @Published var lowPower = SystemInfo.livePower ?? false
+    var canChangePower:Bool { access.lowPowerSupported && SystemInfo.livePower != nil && supply != nil && !busy }
     var powerSummary:String {
-        guard SystemInfo.lowPowerSupported else {return "Low Power Mode is unavailable on this Mac or macOS version."}
+        guard access.lowPowerSupported else {return "Low Power Mode is unavailable on this Mac or macOS version."}
+        guard SystemInfo.livePower != nil else {return "Waiting for macOS to report Low Power Mode."}
         guard let supply else {return "Waiting for macOS to identify the power source."}
         return "Changes only the setting for \(supply.description). This preference persists after restart."
     }
@@ -58,6 +68,12 @@ final class Dashboard: ObservableObject {
     var previewStartupRequest:Bool?
     var previewSwitchRequests = [PowerRules?]()
     var previewActions = [[String]]()
+    func previewAccess(_ state:ControlSupport) { updateSupport(state) }
+    func previewWake(readAt:TimeInterval?,wakeAt:TimeInterval) {
+        seenWake=nil
+        manualVerification=readAt
+        observeWake(wakeAt)
+    }
     func exerciseSwitchReports() {
         guard let revision=SystemInfo.revision,let factory=SystemInfo.factoryEPP,let boot else {preconditionFailure("Missing simulated session")}
         let rules=PowerAssignments(battery:.efficiency,adapter:.performance)
@@ -150,9 +166,10 @@ final class Dashboard: ObservableObject {
     private struct Saved: Codable { let boot:String; let reading:Reading; let verifiedAt:TimeInterval? }
     init() {
         _=sampler.read()
-        if SystemInfo.supported, let data=UserDefaults.standard.data(forKey:cacheKey),
+        if access.supported, let data=UserDefaults.standard.data(forKey:cacheKey),
            let saved=try? JSONDecoder().decode(Saved.self,from:data),
            saved.boot==boot, saved.reading.revision==SystemInfo.revision, saved.reading.levels.count==8,
+           PolicyEvidence.current(saved.verifiedAt,since:seenWake,now:Date().timeIntervalSince1970),
            saved.reading.levels.allSatisfy({ (0...255).contains($0) }) {
             reading=saved.reading
             manualVerification=saved.verifiedAt
@@ -170,6 +187,14 @@ final class Dashboard: ObservableObject {
         }
         #else
         refreshSwitch(initial:true)
+        wakeObserver=NSWorkspace.shared.notificationCenter.addObserver(
+            forName:NSWorkspace.didWakeNotification,object:nil,queue:.main
+        ) { [weak self] _ in
+            guard let self else {return}
+            let stamp=SwitchReport.lastWake ?? Date().timeIntervalSince1970
+            self.observeWake(stamp)
+            self.requestSupportRefresh(checkPower:true)
+        }
         #endif
         startMonitoring()
     }
@@ -186,7 +211,67 @@ final class Dashboard: ObservableObject {
             self.loads=self.sampler.read()
         }
     }
-    deinit { timer?.invalidate() }
+    deinit {
+        timer?.invalidate()
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+    }
+    private func requestSupportRefresh(checkPower:Bool=false) {
+        #if !SNAPSHOT
+        guard !probeRunning && !busy else {pendingProbe=true; return}
+        probeRunning=true
+        // pmset reads both power profiles. Do not start a process on each tick.
+        let cachedPower=checkPower ? nil : access.lowPowerSupported
+        Self.probeQueue.async { [weak self] in
+            let next=ControlSupport.probe(knownPower:cachedPower)
+            DispatchQueue.main.async {
+                guard let self else {return}
+                self.probeRunning=false
+                if self.busy || self.pendingProbe {
+                    self.pendingProbe=false
+                    self.requestSupportRefresh(checkPower:true)
+                } else {
+                    self.updateSupport(next)
+                }
+            }
+        }
+        #endif
+    }
+    private func updateSupport(_ next:ControlSupport) {
+        guard access != next else {return}
+        let prior=access
+        SystemInfo.publish(next)
+        access=next
+        if prior.factoryEPP != next.factoryEPP {
+            if reading != nil {clearReading()}
+            lastSwitch=nil
+            lastAutomaticCheck=nil
+            automaticIssue=nil
+            switchDeadline=nil
+            note=nil
+            if let factory=next.factoryEPP {
+                // Leave typed and selected targets alone while the service starts.
+                if number==initialTarget && pickedPreset==nil && invalidatedReading==nil {select(factory)}
+                initialTarget=factory
+                #if !SNAPSHOT
+                automation=PowerAutomation.current()
+                refreshStartup(force:true)
+                refreshSwitch()
+                #endif
+            }
+        }
+    }
+    private func observeWake(_ stamp:TimeInterval?) {
+        guard let stamp,stamp>(seenWake ?? 0) else {return}
+        seenWake=stamp
+        lastSwitch=nil
+        lastAutomaticCheck=nil
+        switchDeadline=nil
+        automaticIssue=nil
+        if reading != nil && !PolicyEvidence.current(manualVerification,since:stamp,now:Date().timeIntervalSince1970) {
+            clearReading()
+            note="Mac woke from sleep. Read EPP to verify the current setting."
+        }
+    }
     func setMonitoring(_ enabled:Bool) {
         guard enabled != monitoring else {return}
         if !enabled {
@@ -204,6 +289,8 @@ final class Dashboard: ObservableObject {
     }
     // The background jobs may have changed the active profile while the UI was asleep.
     func refreshForDisplay() {
+        observeWake(SwitchReport.lastWake)
+        requestSupportRefresh(checkPower:!access.lowPowerSupported)
         refreshPower()
         guard !busy else {return}
         #if !SNAPSHOT
@@ -214,7 +301,7 @@ final class Dashboard: ObservableObject {
         refreshStartup()
     }
     func showPresetEditor() {
-        guard SystemInfo.supported, !busy, !editingPresets else { return }
+        guard access.supported, !busy, !editingPresets else { return }
         NSApp.keyWindow?.makeFirstResponder(nil)
         #if !SNAPSHOT
         automation=PowerAutomation.current()
@@ -225,8 +312,8 @@ final class Dashboard: ObservableObject {
                            completion:@escaping (String?) -> Void) {
         guard !busy else {return}
         // Removing installed jobs remains possible after an OS or hardware change.
-        guard SystemInfo.supported || (!assignments.enabled && automation.exists) else {
-            completion(SystemInfo.eppReason)
+        guard access.supported || (!assignments.enabled && automation.exists) else {
+            completion(access.eppReason)
             return
         }
         let next:PowerRules? = assignments.enabled ? assignments.rules(using:updated) : nil
@@ -238,7 +325,7 @@ final class Dashboard: ObservableObject {
         }
         let previous=automation
         let finish:() -> Void = {
-            if SystemInfo.supported { self.savePresets(updated) }
+            if self.access.supported { self.savePresets(updated) }
             self.automation=desired
             self.automaticIssue=nil
             self.lastAutomaticCheck=nil
@@ -310,28 +397,31 @@ final class Dashboard: ObservableObject {
         live.poll { [weak self] sample in self?.history.add(sample) }
     }
     private func refreshPower(mark:Bool=true) {
-        let active=Supply.active()
+        let (active,battery)=SystemInfo.battery()
         let changed=supply != active
         if changed { supply=active }
-        let battery=SystemInfo.battery()
         if source != battery { source=battery }
         let info=ProcessInfo.processInfo
         if thermal != info.thermalState { thermal=info.thermalState }
-        let saver=SystemInfo.lowPowerEnabled
+        let saver=SystemInfo.livePower ?? lowPower
         if mark {
             if changed {
+                requestSupportRefresh(checkPower:true)
                 history.mark(active == .battery ? "Battery" : active == .adapter ? "AC power" : "Source changed")
                 lastSwitch=nil
                 lastAutomaticCheck=nil
                 automaticIssue=nil
                 switchDeadline=nil
-                if SystemInfo.supported,let active,let rules=automation.rules {
+                if access.supported,let active,let rules=automation.rules {
                     if let value=rules.value(for:active) {
                         waitForSwitch(value)
                     } else { note="Power source changed. Keeping current EPP." }
                 }
             }
-            else if lowPower != saver { history.mark(saver ? "Low Power on" : "Low Power off") }
+            else if lowPower != saver {
+                requestSupportRefresh()
+                history.mark(saver ? "Low Power on" : "Low Power off")
+            }
         }
         if lowPower != saver { lowPower=saver }
         let ratio=SystemInfo.int(saver ? "machdep.xcpm.lpm_plimit_max_100mhz_ratio" : "machdep.xcpm.soft_plimit_max_100mhz_ratio")
@@ -344,14 +434,14 @@ final class Dashboard: ObservableObject {
         note="Waiting for automatic EPP \(value)…"
     }
     private func refreshSwitch(initial:Bool=false) {
-        guard SystemInfo.supported,let rules=automation.rules,let source=supply,let target=rules.value(for:source) else {
+        guard access.supported,let rules=automation.rules,let source=supply,let target=rules.value(for:source) else {
             if automaticIssue != nil {automaticIssue=nil}
             if lastAutomaticCheck != nil {lastAutomaticCheck=nil}
             return
         }
         let report=SwitchReport.current(rules:rules,session:boot)
         consumeSwitch(report,source:source,target:target,initial:initial,
-                      wake:SwitchReport.lastWake,now:Date().timeIntervalSince1970)
+                      wake:seenWake,now:Date().timeIntervalSince1970)
     }
     // A boot profile is a saved request, not proof the current power assignment
     // is still active. Only a recent matching daemon report or a later direct
@@ -409,7 +499,7 @@ final class Dashboard: ObservableObject {
         if !initial && !recovering && reading==confirmed && previous?.kind==report.kind {return}
         startup=StartupState.current()
         let prior=reading ?? invalidatedReading
-        let followDial=initial || number==prior?.value || (prior==nil && number==Self.initialTarget)
+        let followDial=initial || number==prior?.value || (prior==nil && number==initialTarget)
         let changed=prior != confirmed
         manualVerification=nil
         reading=confirmed
@@ -421,8 +511,8 @@ final class Dashboard: ObservableObject {
         note="\(source == .battery ? "Battery" : "Plugged in") · \(report.kind.title) · EPP \(report.value) verified."
     }
     var startupSummary:String {
-        if !SystemInfo.supported {
-            return startup.exists ? "Turn off to remove the installed startup helper." : SystemInfo.eppReason
+        if !access.supported {
+            return startup.exists ? "Turn off to remove the installed startup helper." : access.eppReason
         }
         switch startup {
         case .off: return "Enable with administrator approval. Restore the last verified EPP on every restart without launching ShiftControl."
@@ -432,15 +522,16 @@ final class Dashboard: ObservableObject {
             return "\(target) is saved for restart. Use Apply EPP or Apple defaults to update it. Turn off to remove the helper."
         }
     }
-    private func refreshStartup(initial:Bool=false) {
+    private func refreshStartup(initial:Bool=false,force:Bool=false) {
         let current=StartupState.current()
-        if !initial && current==startup { return }
+        if !initial && !force && current==startup { return }
         startup=current
-        guard SystemInfo.supported,assignedEPP==nil,manualVerification==nil,automation != .incomplete else {return}
-        if let saved=current.record, saved.confirmed(boot,SystemInfo.revision) {
+        guard access.supported,assignedEPP==nil,manualVerification==nil,automation != .incomplete else {return}
+        if let saved=current.record,
+           saved.verifiedSinceWake(boot,SystemInfo.revision,wake:seenWake,now:Date().timeIntervalSince1970) {
             if initial || reading==nil {
                 reading=saved.reading
-                if initial || number==Self.initialTarget {select(saved.reading.value)}
+                if initial || number==initialTarget {select(saved.reading.value)}
                 note=saved.reading.isStock ? "Apple defaults verified and saved for restart." : "EPP \(saved.reading.value) verified and saved for restart."
             }
         } else if initial && current.exists {
@@ -448,7 +539,7 @@ final class Dashboard: ObservableObject {
         }
     }
     func setStartup(_ enable:Bool) {
-        guard !busy, enable != startup.exists, !enable || SystemInfo.supported else {return}
+        guard !busy, enable != startup.exists, !enable || access.supported else {return}
         #if SNAPSHOT
         previewStartupRequest=enable
         #else
@@ -485,6 +576,14 @@ final class Dashboard: ObservableObject {
         #endif
     }
     private func sample() {
+        let last=seenWake
+        observeWake(SwitchReport.lastWake)
+        if last != seenWake { requestSupportRefresh(checkPower:true) }
+        let revision=SystemInfo.revision
+        if revision != seenRevision || startupRefresh%5==4 {
+            seenRevision=revision
+            requestSupportRefresh(checkPower:startupRefresh%30==29 && !access.lowPowerSupported)
+        }
         refreshPower()
         sampleSensors()
         startupRefresh+=1
@@ -511,7 +610,7 @@ final class Dashboard: ObservableObject {
         UserDefaults.standard.removeObject(forKey:cacheKey)
     }
     func repairSwitch() {
-        guard !busy,!editingPresets,SystemInfo.supported,automation.rules != nil else {return}
+        guard !busy,!editingPresets,access.supported,automation.rules != nil else {return}
         #if SNAPSHOT
         previewActions.append(["switch-upgrade"])
         #else
@@ -542,7 +641,7 @@ final class Dashboard: ObservableObject {
         #endif
     }
     func setPower(_ enabled:Bool) {
-        guard canChangePower,let target=supply,enabled != lowPower else { return }
+        guard canChangePower,let target=supply,Supply.active()==target,enabled != lowPower else { return }
         #if SNAPSHOT
         previewPowerRequest=enabled
         #else
@@ -567,7 +666,7 @@ final class Dashboard: ObservableObject {
         #endif
     }
     func run(_ action: Action) {
-        guard !busy, !editingPresets, SystemInfo.supported else { return }
+        guard !busy, !editingPresets, access.supported else { return }
         #if SNAPSHOT
         previewActions.append(action.arguments)
         print("Preview intercepted action", action.arguments)

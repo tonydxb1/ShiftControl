@@ -113,7 +113,7 @@ enum PowerAutomation: Equatable {
         return .installed(saved)
     }
 
-    fileprivate static func trusted(_ info:stat, directory:Bool) -> Bool {
+    static func trusted(_ info:stat, directory:Bool) -> Bool {
         guard info.st_uid == 0, info.st_mode & 0o022 == 0 else { return false }
         let type = info.st_mode & S_IFMT
         return directory ? type == S_IFDIR : type == S_IFREG && info.st_nlink == 1

@@ -74,9 +74,15 @@ struct PresetEditor: View {
 
     private func assignment(_ source:Supply) -> some View {
         let label=source == .battery ? "On battery" : "Plugged in"
+        let symbol:String
+        if #available(macOS 12,*) {
+            symbol=source == .battery ? "battery.50" : "powerplug.fill"
+        } else {
+            symbol=source == .battery ? "battery.100" : "bolt.fill"
+        }
         return VStack(alignment:.leading,spacing:7) {
             HStack(spacing:8) {
-                Image(systemName:source == .battery ? "battery.50" : "powerplug.fill")
+                Image(systemName:symbol)
                     .frame(width:19).foregroundColor(Paint.mint)
                 Text(label).font(.system(size:13,weight:.medium))
                 Spacer()

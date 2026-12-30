@@ -26,6 +26,50 @@ enum Supply:String {
     static func active() -> Supply? { batterySnapshot()?.supply }
 }
 
+// A CPU service that is still starting at login, suspended on wake or under
+// a temporary system override must not disable the dashboard for the session.
+struct ControlSupport: Equatable {
+    let factoryEPP: Int?
+    let eppReason: String
+    let lowPowerSupported: Bool
+    var supported: Bool { factoryEPP != nil }
+
+    static func probe(knownPower: Bool? = nil) -> ControlSupport {
+        let power = knownPower ?? shiftPowerSupported()
+        var value: Int32 = -1
+        if let message = shiftEPPStatus(&value) {
+            return ControlSupport(factoryEPP:nil,eppReason:String(cString:message),lowPowerSupported:power)
+        }
+        return ControlSupport(factoryEPP:Int(value),eppReason:"",lowPowerSupported:power)
+    }
+}
+
+// One coherent snapshot for the main thread and background admin operations.
+// Probes run serially off the UI thread after the initial launch check.
+private final class SupportCache {
+    private let lock = NSLock()
+    private var value = ControlSupport.probe()
+    func read() -> ControlSupport {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+    func replace(_ next:ControlSupport) {
+        lock.lock()
+        value = next
+        lock.unlock()
+    }
+}
+
+struct PolicyEvidence {
+    // A boot-scoped revision can survive sleep even when macOS drops EPP.
+    // The local cache and a boot helper record both need post-wake evidence.
+    static func current(_ verifiedAt:TimeInterval?, since wake:TimeInterval?, now:TimeInterval) -> Bool {
+        guard let time=verifiedAt, time.isFinite, time>0, time<=now+1 else {return false}
+        return time >= (wake ?? 0)
+    }
+}
+
 enum SystemInfo {
     static func text(_ key: String) -> String? {
         var count = 0
@@ -45,20 +89,16 @@ enum SystemInfo {
     static let machine = text("hw.model") ?? "Unknown Mac"
     static let cpu = text("machdep.cpu.brand_string") ?? "Unknown processor"
     static let intelMacBookPro = shiftIntelNotebook()
-    private static let evaluation: (factory:Int?, reason:String) = {
-        var value: Int32 = -1
-        if let message = shiftEPPStatus(&value) { return (nil,String(cString:message)) }
-        return (Int(value),"")
-    }()
-    static let factoryEPP = evaluation.factory
-    static let supported = factoryEPP != nil
-    static let eppReason = evaluation.reason
-    static let lowPowerSupported = shiftPowerSupported()
-    static var lowPowerEnabled: Bool {
-        guard lowPowerSupported else { return false }
-        if let mode = int("machdep.xcpm.lpm_enabled") { return mode == 1 }
-        if #available(macOS 12.0, *) { return ProcessInfo.processInfo.isLowPowerModeEnabled }
-        return false
+    private static let cache = SupportCache()
+    static var support: ControlSupport { cache.read() }
+    static func publish(_ next:ControlSupport) { cache.replace(next) }
+    static var factoryEPP: Int? { support.factoryEPP }
+    static var supported: Bool { support.supported }
+    static var eppReason: String { support.eppReason }
+    static var lowPowerSupported: Bool { support.lowPowerSupported }
+    static var livePower: Bool? {
+        guard let value=int("machdep.xcpm.lpm_enabled"), value==0 || value==1 else { return nil }
+        return value==1
     }
     static let step = text("machdep.cpu.features")?.split(separator: " ").contains("EST") ?? false
     static let threads = int("hw.logicalcpu") ?? ProcessInfo.processInfo.processorCount
@@ -76,16 +116,25 @@ enum SystemInfo {
         }
         return info.joined(separator:"   ·   ")
     }
-    static func battery() -> (String, String) {
-        guard let (supply,desc)=Supply.batterySnapshot() else { return ("Power unknown","questionmark.circle") }
+    static func batterySymbol(ac:Bool,level:Int?) -> String {
+        if ac {
+            if level != nil { return "battery.100.bolt" }
+            if #available(macOS 12.0, *) { return "powerplug" }
+            return "bolt.fill"
+        }
+        if #available(macOS 12.0, *) { return "battery.\(level ?? 50)" }
+        return level==0 ? "battery.0" : level==25 ? "battery.25" : "battery.100"
+    }
+    static func battery() -> (supply:Supply?, display:(String,String)) {
+        guard let (supply,desc)=Supply.batterySnapshot() else { return (nil,("Power unknown","questionmark.circle")) }
         let ac = supply == .adapter
         guard let now=desc[kIOPSCurrentCapacityKey] as? Int,
               let max=desc[kIOPSMaxCapacityKey] as? Int, max>0 else {
-            return (ac ? "AC power" : "Battery", ac ? "powerplug" : "battery.50")
+            return (supply,(ac ? "AC power" : "Battery",batterySymbol(ac:ac,level:nil)))
         }
-        let pct = min(100, Swift.max(0,Int((Double(now)*100 / Double(max)).rounded())))
-        let level = [0,25,50,75,100][(pct+12)/25]
-        return ("\(ac ? "AC power" : "Battery")  \(pct)%",ac ? "battery.100.bolt" : "battery.\(level)")
+        let pct=min(100,Swift.max(0,Int((Double(now)*100 / Double(max)).rounded())))
+        let level=[0,25,50,75,100][(pct+12)/25]
+        return (supply,("\(ac ? "AC power" : "Battery")  \(pct)%",batterySymbol(ac:ac,level:level)))
     }
 }
 
@@ -258,13 +307,17 @@ func parseEPP(_ input:String) -> Int? {
 struct StartupRecord:Equatable {
     let boot:String
     let reading:Reading
-    static func parse(_ text:String) -> StartupRecord? {
+    var modifiedAt:TimeInterval? = nil
+    static func parse(_ text:String,modifiedAt:TimeInterval?=nil) -> StartupRecord? {
         let fields=text.split(separator:" ",maxSplits:2)
         guard fields.count==3, fields[0]=="SC1", UUID(uuidString:String(fields[1])) != nil,
               let r=try? Reading.decode(String(fields[2]),for:.read) else {return nil}
         let canonical="SC1 \(fields[1]) EPP "+r.levels.map(String.init).joined(separator:" ")+" \(r.revision)\n"
         guard canonical==text else { return nil }
-        return StartupRecord(boot:String(fields[1]),reading:r)
+        return StartupRecord(boot:String(fields[1]),reading:r,modifiedAt:modifiedAt)
+    }
+    func verifiedSinceWake(_ session:String?,_ revision:Int?,wake:TimeInterval?,now:TimeInterval) -> Bool {
+        confirmed(session,revision) && PolicyEvidence.current(modifiedAt,since:wake,now:now)
     }
     func confirmed(_ session:String?, _ revision:Int?) -> Bool {
         guard let session else {return false}
@@ -289,9 +342,20 @@ enum StartupState:Equatable {
                   let mode=(attrs[.posixPermissions] as? NSNumber)?.intValue,
                   mode & 0o022 == 0 else {return .incomplete}
         }
-        guard fm.isExecutableFile(atPath:helper),
-              let data=try? String(contentsOfFile:file,encoding:.utf8),
-              let record=StartupRecord.parse(data) else { return .incomplete }
+        guard fm.isExecutableFile(atPath:helper) else { return .incomplete }
+        // The helper publishes by atomic rename. Obtain the time and the bytes
+        // from the same descriptor so a replacement cannot mix two reports.
+        let fd=open(file,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK)
+        guard fd>=0 else {return .incomplete}
+        defer {close(fd)}
+        var info=stat()
+        guard fstat(fd,&info)==0,PowerAutomation.trusted(info,directory:false),
+              info.st_size>0,info.st_size<128 else {return .incomplete}
+        var bytes=[UInt8](repeating:0,count:128)
+        let n=read(fd,&bytes,bytes.count)
+        let time=Double(info.st_mtimespec.tv_sec)+Double(info.st_mtimespec.tv_nsec)/1_000_000_000
+        guard n==info.st_size,let data=String(bytes:bytes.prefix(n),encoding:.ascii),
+              let record=StartupRecord.parse(data,modifiedAt:time) else {return .incomplete}
         return .installed(record)
     }
 }

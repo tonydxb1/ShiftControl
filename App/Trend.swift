@@ -29,6 +29,11 @@ struct Trend: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var color: Color { metric == .frequency ? Paint.mint : Paint.orange }
+    private var symbol: String {
+        if metric == .frequency { return "waveform.path.ecg" }
+        if #available(macOS 13, *) { return "thermometer.medium" }
+        return "thermometer"
+    }
     private var display: String {
         guard let latest = history.samples.last, let value = metric.value(latest) else { return "—" }
         return metric.format(value)
@@ -59,7 +64,7 @@ struct Trend: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: metric == .frequency ? "waveform.path.ecg" : "thermometer.medium")
+            Image(systemName: symbol)
                 .font(.system(size: 16, weight: .regular))
                 .foregroundColor(color)
                 .frame(width: 19)

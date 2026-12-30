@@ -1,4 +1,4 @@
-# Intel MacBook Pro test builds
+# Intel MacBook Pro test builds • ShiftControl 1.9 build 11
 
 **Start with the read-only check.** Extract the whole 1.9 beta folder and open **Check Compatibility.command** beside ShiftControl.app. The command samples the CPU for one second without requesting administrator access. It prints a report in Terminal. It does not collect a serial number, open a network connection or change a power setting. If Terminal closes automatically, run the following command from the extracted folder.
 
@@ -16,6 +16,12 @@
 Find your [Mac model identifier](https://support.apple.com/en-au/108052) with `sysctl -n hw.model`. Mac OS X Tiger and Apple silicon are outside these builds. Legacy and Classic cannot set EPP. Earlier CPUs without [Intel hardware-controlled performance states and the EPP feature](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=462) cannot use the 0–255 control. Enhanced SpeedStep is a separate capability managed by macOS.
 
 The main app and Legacy have local ad-hoc signatures. Classic is unsigned. None are notarized. macOS may block them. Use a trusted build or review and compile the source. Keep security protections enabled.
+
+## Reading the report
+
+**CPU flags** checks whether the processor advertises hardware-managed performance states and EPP. **Profiles** counts compatible Apple vectors on this Mac. **XCPM** shows whether macOS enabled the policy, its per-core mode and the live override value. Missing fields are marked unavailable. An active override prevents EPP writes even on a processor with hardware support. This report never writes a setting or requests administrator access.
+
+If the CPU service is still loading at login, ShiftControl checks again in the dashboard and menu. After sleep, the app discards pre-wake readings until it receives new confirmation. Keep any earlier version with active background services installed until you are ready to migrate.
 
 ## What a candidate result means
 
@@ -58,5 +64,5 @@ Only run an administrator command for code you trust. No administrator command i
 ## Evidence for this beta
 
 - On the physical MacBookPro16,1, the new helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report also returned per-thread frequency and CPU temperature. No beta job was installed.
-- Offline tests exercised 41 Apple vectors on a simulated XCPM device. They covered every EPP value from 0 to 255, forced reapplication, restore, helper failures, power transitions, simulated wake, startup, overrides and rollback. The model tests include all 27 earlier Intel identifiers. No Apple resource data is packaged.
-- The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware. Older menu bar builds are experimental. See the [Legacy notes](../Legacy/README.md).
+- Offline tests exercised 41 Apple vector entries on a simulated XCPM device. Some CPU options share identical vectors. They covered every EPP value from 0 to 255, forced reapplication, restore, helper failures, power transitions, simulated wake, startup, overrides and rollback. The model tests include all 27 earlier Intel identifiers. No Apple resource data is packaged.
+- The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware. Older menu bar builds are experimental. The Legacy executable was checked for the pre-10.8 launch format. The Classic menu entry point was exercised with simulated 32-bit and 64-bit system calls. See the [Legacy notes](../Legacy/README.md).

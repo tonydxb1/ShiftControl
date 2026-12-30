@@ -10,7 +10,9 @@ Click the CPU percentage to see the Mac and CPU model, temperature when availabl
 
 To reproduce the bundle from source, run `./Legacy/build-classic.sh` from the repository root. For a terminal-only sample on Leopard or Snow Leopard, run `/usr/bin/python -E Legacy/Classic.py --sample`. Newer Macs without Apple's Python 2 and PyObjC should use the native build.
 
-**Classic verification** covered the packaged script's terminal sample using Python 3.9 on Ventura, including live CPU load, model, TCXC temperature and battery source. Simulated tests checked CPU tick changes, the read-only SMC requests and fallback to a proximity sensor. The ZIP preserved the executable permission. Python 2, the PyObjC menu and launching on 10.5 or 10.6 remain unverified.
+**Classic verification** covered the packaged script's terminal sample using Python 3.9 on Ventura, including live CPU load, model, TCXC temperature and battery source. A Python 3 simulation exercised the actual menu entry point, timer, changing CPU ticks, battery transitions, read-only SMC requests, fallback to a proximity sensor and the Quit action wiring with 32-bit and 64-bit data sizes. The ZIP preserved the executable permission. Python 2, the PyObjC menu and launching on 10.5 or 10.6 remain unverified.
+
+Run `python3 -B Legacy/ClassicTests.py` on a development machine to test the menu logic without AppKit or hardware access. To also verify the bundle’s executable path, permissions and contents, run `python3 -B Legacy/ClassicTests.py "Build/legacy-classic/ShiftControl Classic.app"`. These tests use simulated Cocoa and system APIs.
 
 ## Build and run the native Legacy app
 
@@ -24,6 +26,8 @@ Use an Intel Mac with Xcode and its command-line tools for that OS. From the rep
 The test command rebuilds, runs synthetic checks, then prints a one-second sample without starting the menu. To sample again on a 64-bit build, run `"Build/legacy-x86_64/ShiftControl Legacy.app/Contents/MacOS/ShiftControlLegacy" --sample`.
 
 The script selects the architecture reported by `uname -m`. On a Core Duo use `ARCH=i386 ./Legacy/build.sh` with an Xcode release that includes 32-bit Intel libraries. The result is in `Build/legacy-i386/`. The source targets Mac OS X 10.5 and later. The default minimum is 10.6, or 10.5 on a Leopard build machine.
+
+The two [Intel CPU targets](https://clang.llvm.org/doxygen/Driver_2ToolChains_2Arch_2X86_8cpp_source.html) are Yonah for 32-bit Core Duo and Core 2 for 64-bit Macs. The compiler checks reject SSE4 or AVX on both and SSSE3 on 32-bit builds. For targets before 10.8, the build also checks that the executable has the [older launch command](https://embeddedartistry.com/blog/2019/05/20/exploring-startup-implementations-os-x/) required by those systems.
 
 ## Interpreting the menu
 

@@ -7,12 +7,12 @@ import SwiftUI
 struct MenuSummary: View {
     @ObservedObject var model: Dashboard
     private var reading:Reading? {
-        guard SystemInfo.supported,let r=model.reading, r.revision==SystemInfo.revision else {return nil}
+        guard model.access.supported,let r=model.reading, r.revision==SystemInfo.revision else {return nil}
         return r
     }
     private var status:String {
         if model.busy { return "Waiting for administrator approval…" }
-        if !SystemInfo.supported {return "EPP unavailable · Open for details"}
+        if !model.access.supported {return "EPP unavailable · Open for details"}
         if let issue=model.automaticIssue {return issue.components(separatedBy:". ").first ?? issue}
         if let n=model.note,n.contains("unverified") || n.contains("Waiting") || n.contains("cancelled") {return n}
         if let r=reading, !r.isUniform { return r.kind }
@@ -50,7 +50,7 @@ struct MenuSummary: View {
                 Text(model.source.0).font(.system(size:12,weight:.medium).monospacedDigit())
             }.font(.system(size:12,weight:.medium))
             HStack(spacing:0) {
-                if SystemInfo.supported {
+                if model.access.supported {
                     metric("Last EPP",reading.map { String($0.value) } ?? "—","",Paint.ink)
                 } else {
                     metric("CPU load",model.load.map { String(Int(($0*100).rounded())) } ?? "—","%",Paint.ink)
@@ -81,6 +81,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     let model: Dashboard
     private(set) var tracking=false
     private var presets=[PresetKind:NSMenuItem]()
+    private var eppRows=[NSMenuItem]()
     private var lowPower:NSMenuItem!
     private var read:NSMenuItem?
     private var repair:NSMenuItem?
@@ -107,26 +108,28 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         header.isEnabled=false
         menu.addItem(header)
         menu.addItem(.separator())
-        if SystemInfo.supported {
-            let group=menu.addItem(withTitle:"Apply EPP preset",action:nil,keyEquivalent:"")
-            group.isEnabled=false
-            group.attributedTitle=NSAttributedString(string:"Apply EPP preset",attributes:[
-                .font:NSFont.systemFont(ofSize:11,weight:.semibold),.foregroundColor:NSColor.secondaryLabelColor])
-            for kind in PresetKind.allCases {
-                let row=command(kind.title,kind.symbol,#selector(apply(_:)))
-                row.representedObject=kind.rawValue
-                presets[kind]=row
-            }
-            menu.addItem(.separator())
+        // A login-time XCPM failure can clear later. Keep stable menu items so
+        // a running menu-bar-only app can regain all controls without a restart.
+        let group=menu.addItem(withTitle:"Apply EPP preset",action:nil,keyEquivalent:"")
+        group.isEnabled=false
+        group.attributedTitle=NSAttributedString(string:"Apply EPP preset",attributes:[
+            .font:NSFont.systemFont(ofSize:11,weight:.semibold),.foregroundColor:NSColor.secondaryLabelColor])
+        eppRows.append(group)
+        for kind in PresetKind.allCases {
+            let row=command(kind.title,kind.symbol,#selector(apply(_:)))
+            row.representedObject=kind.rawValue
+            presets[kind]=row
+            eppRows.append(row)
         }
-        lowPower=command(SystemInfo.lowPowerSupported ? "Low Power Mode" : "Low Power Mode unavailable","leaf",#selector(togglePower))
-        if SystemInfo.supported {
-            read=command("Read EPP…","arrow.clockwise",#selector(readEPP))
-            read?.toolTip="Check the active macOS policy against the stock profile and read EPP."
-            repair=command("Repair Auto Switch…","wrench.and.screwdriver",#selector(repairSwitch))
-            repair?.toolTip="Restart and verify the Auto Switch helper with administrator approval"
-            edit=command("Edit Presets…","slider.horizontal.3",#selector(editPresets))
-        }
+        let divider=NSMenuItem.separator()
+        menu.addItem(divider)
+        eppRows.append(divider)
+        lowPower=command("Low Power Mode","leaf",#selector(togglePower))
+        read=command("Read EPP…","arrow.clockwise",#selector(readEPP))
+        read?.toolTip="Check the active macOS policy against the stock profile and read EPP."
+        repair=command("Repair Auto Switch…","wrench.and.screwdriver",#selector(repairSwitch))
+        repair?.toolTip="Restart and verify the Auto Switch helper with administrator approval"
+        edit=command("Edit Presets…","slider.horizontal.3",#selector(editPresets))
         menu.addItem(.separator())
         _=command("Open ShiftControl","macwindow",#selector(showWindow))
         quit=command("Quit ShiftControl","power",#selector(quitApp))
@@ -150,7 +153,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
     private var available:Bool { !model.busy && !model.editingPresets && model.trouble==nil }
     private func updateRows() {
-        let supported=available && SystemInfo.supported
+        let visible=model.access.supported
+        let supported=available && visible
+        for row in eppRows {row.isHidden = !visible}
+        read?.isHidden = !visible
+        edit?.isHidden = !visible
         let revision=SystemInfo.revision
         for (kind,row) in presets {
             let n=model.presets[kind]
@@ -161,12 +168,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             row.isEnabled=supported
             row.toolTip=checked ? "Reapply EPP \(n) with administrator approval" : "Apply EPP \(n) with administrator approval"
         }
-        lowPower.state=model.lowPower ? .on : .off
+        lowPower.title=model.access.lowPowerSupported ? "Low Power Mode" : "Low Power Mode unavailable"
+        lowPower.state=model.access.lowPowerSupported && model.lowPower ? .on : .off
         lowPower.isEnabled=available && model.canChangePower
         lowPower.toolTip=model.powerSummary
         read?.isEnabled=supported
         let canRepair=model.automaticIssue != nil && model.automation.rules != nil
-        repair?.isHidden = !canRepair
+        repair?.isHidden = !visible || !canRepair
         repair?.isEnabled=supported && canRepair
         edit?.isEnabled=supported
         quit.isEnabled = !model.busy
@@ -183,7 +191,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         onVisibilityChange?()
     }
     @objc private func apply(_ row:NSMenuItem) {
-        guard available,SystemInfo.supported,let raw=row.representedObject as? String,
+        guard available,model.access.supported,let raw=row.representedObject as? String,
               let kind=PresetKind(rawValue:raw) else {return}
         let value=model.presets[kind]
         model.applyManually(value)
@@ -196,7 +204,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if available && model.automaticIssue != nil { model.repairSwitch() }
     }
     @objc private func readEPP() {
-        if available && SystemInfo.supported { model.run(.read) }
+        if available && model.access.supported { model.run(.read) }
     }
     @objc private func showWindow() { onOpen?(false) }
     @objc private func editPresets() { if available {onOpen?(true)} }

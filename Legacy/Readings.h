@@ -6,6 +6,11 @@
 #include <sys/sysctl.h>
 #include <string.h>
 
+// The first Core Duo is 32-bit and lacks SSSE3. Early Core 2 Macs lack SSE4.
+#if defined(__SSE4_1__) || defined(__SSE4_2__) || defined(__AVX__) || (defined(__i386__) && defined(__SSSE3__))
+#error "Compile for the original Intel Mac CPU baseline."
+#endif
+
 // The compiler bundled with early Xcode versions may lack <cpuid.h>.
 static unsigned cpuLeaf(unsigned leaf) {
     unsigned a,b,c,d;

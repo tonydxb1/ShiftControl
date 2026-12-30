@@ -14,18 +14,28 @@ for name in "$main" "$legacy" "$classic"; do
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/ShiftControl.app/Contents/Info.plist)" = "1.9"
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' 'Build/legacy-x86_64/ShiftControl Legacy.app/Contents/Info.plist')" = "10.6"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "11"
+otool -l "Build/legacy-x86_64/ShiftControl Legacy.app/Contents/MacOS/ShiftControlLegacy" | awk '
+    $1 == "cmd" && $2 == "LC_UNIXTHREAD" { found = 1 }
+    $1 == "cmd" && $2 == "LC_MAIN" { modern = 1 }
+    END { exit !(found && !modern) }
+' || { echo "Rebuild ShiftControl Legacy with ./Legacy/test.sh"; exit 1; }
 ditto --noextattr --norsrc Build/ShiftControl.app "$work/$main/ShiftControl.app"
 ditto --noextattr --norsrc "Build/legacy-x86_64/ShiftControl Legacy.app" "$work/$legacy/ShiftControl Legacy.app"
 ditto --noextattr --norsrc "Build/legacy-classic/ShiftControl Classic.app" "$work/$classic/ShiftControl Classic.app"
 cp "Tests/Check Compatibility.command" "$work/$main/"
 cat > "$work/$main/Read Me.txt" <<'MAIN'
-SHIFTCONTROL 1.9 BETA  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
+SHIFTCONTROL 1.9 BETA  •  BUILD 11  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
 
 First, open Check Compatibility.command beside the app. It prints a local
 report without an administrator prompt. Nothing is changed or uploaded.
 If the Terminal window closes, open Terminal in this folder and run
 
     ./ShiftControl.app/Contents/MacOS/ShiftControl --compatibility
+
+The report separates CPU support from active macOS overrides. On wake,
+a previous EPP reading clears until the app or Auto Switch verifies it.
+No background service is required to see live sensors.
 
 The main app is locally signed and has no Apple notarization. macOS may
 block it. Keep security protections enabled. Only use builds you trust.

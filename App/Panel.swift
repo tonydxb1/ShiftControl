@@ -96,7 +96,7 @@ private struct VerifiedEPP:View {
                 Label("Read EPP",systemImage:"arrow.clockwise")
                     .font(.system(size:12,weight:.medium)).frame(width:104,height:32).contentShape(Rectangle())
             }.buttonStyle(InsetButton(radius:16))
-                .disabled(model.busy || !SystemInfo.supported)
+                .disabled(model.busy || !model.access.supported)
                 .help("Check the active macOS policy against this Mac’s factory profile and load its current EPP into the dial.")
         }.padding(.horizontal,20)
     }
@@ -110,7 +110,7 @@ private struct PowerControls:View {
                 Image(systemName:"leaf").foregroundColor(model.lowPower ? Paint.mint : Paint.muted)
                 Text("Low Power Mode").lineLimit(1).minimumScaleFactor(0.9)
                 Spacer(minLength:0)
-                if SystemInfo.lowPowerSupported {
+                if model.access.lowPowerSupported {
                     if model.changingPower { ProgressView().controlSize(.small) }
                     Toggle("Low Power Mode",isOn:Binding(get:{model.lowPower},set:{model.setPower($0)}))
                         .labelsHidden()
@@ -125,7 +125,7 @@ private struct PowerControls:View {
                 Image(systemName:"power").foregroundColor(model.startup.exists ? Paint.mint : Paint.muted)
                 Text("Restore EPP at boot").lineLimit(1).minimumScaleFactor(0.9)
                 Spacer(minLength:0)
-                if SystemInfo.supported || model.startup.exists {
+                if model.access.supported || model.startup.exists {
                     if model.changingStartup {ProgressView().controlSize(.small)}
                     Toggle("Restore EPP at boot",isOn:Binding(get:{model.startup.exists},set:{model.setStartup($0)}))
                         .labelsHidden()
@@ -149,10 +149,11 @@ private struct PowerControls:View {
 }
 
 struct HelpPanel: View {
+    @ObservedObject var model:Dashboard
     @Environment(\.presentationMode) private var presentation
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            if SystemInfo.supported {
+            if model.access.supported {
                 Text("How Speed Shift works").font(.title2.bold())
                 Text("Read EPP checks the active macOS policy against this Mac’s factory profile. Apply checks compatibility first, then sets the default and seven workloads, including real-time tasks.")
                 Text("Drag or type 0–255. Lower values favor performance. Higher values favor efficiency. The white tick marks the last verified EPP. Reapply sends it again. Apple defaults restores this Mac’s factory EPP settings.")
@@ -161,14 +162,14 @@ struct HelpPanel: View {
                 Text("Restore EPP at boot saves verified settings. Assigned power presets take priority. Turning off boot restore keeps automatic switching enabled.")
             } else {
                 Text("CPU monitoring").font(.title2.bold())
-                Text(SystemInfo.eppReason)
+                Text(model.access.eppReason)
                 Text("macOS manages CPU speed. Load bars show how busy each logical processor is. Thermal state describes system-wide heat pressure.")
                 Text("If a previous version installed Auto Switch or boot restore, use the dashboard to remove each helper separately.")
             }
             Text("Comparing settings").font(.headline).foregroundColor(Paint.mint)
             Text("Keep the workload steady for 10 seconds before and after a change. A dashed line marks each change. The arrow compares the two averages. Hover over the last minute of readings to inspect individual samples.")
             Text("Frequency averages active CPU time across reporting threads. Temperature comes from a CPU sensor. Missing readings leave gaps. The CPU limit is a separate ceiling.")
-            if SystemInfo.lowPowerSupported {
+            if model.access.lowPowerSupported {
                 Text("Low Power Mode changes only the current power profile and persists across restarts.")
             }
             HStack {
@@ -202,8 +203,8 @@ private struct MonitoringOverview: View {
             Rectangle().fill(Paint.line).frame(height:1)
             Label("EPP controls unavailable",systemImage:"info.circle")
                 .font(.system(size:15,weight:.semibold)).foregroundColor(Paint.orange)
-            Text(SystemInfo.eppReason).fixedSize(horizontal:false,vertical:true)
-            Text(SystemInfo.lowPowerSupported
+            Text(model.access.eppReason).fixedSize(horizontal:false,vertical:true)
+            Text(model.access.lowPowerSupported
                  ? "Use Low Power Mode below to adjust energy use for the current power source. macOS manages CPU speed."
                  : "macOS manages CPU speed. You can still track CPU load and thermal state, and inspect any available sensor readings.")
                 .foregroundColor(Paint.muted).fixedSize(horizontal:false,vertical:true)
@@ -223,11 +224,15 @@ private struct MonitoringOverview: View {
 
 struct Panel: View {
     static let size=NSSize(width:842,height:660)
+    private static let processorSymbol:String = {
+        if #available(macOS 12,*) { return "cpu.fill" }
+        return "cpu"
+    }()
     @ObservedObject var model: Dashboard
     @State private var showHelp=false
     private var message:(String,String,Color) {
         if model.busy { return ("lock","Waiting for administrator approval…",Paint.muted) }
-        if !SystemInfo.supported {
+        if !model.access.supported {
             if let note=model.note {return ("info.circle",note,Paint.ink)}
             if model.startup.exists {return ("info.circle","Turn off Restore EPP at boot to remove the installed startup helper.",Paint.ink)}
             return ("info.circle","Close the window to monitor CPU activity from the menu bar.",Paint.muted)
@@ -254,7 +259,7 @@ struct Panel: View {
     }
     private var header:some View {
         HStack(spacing:16) {
-            Image(systemName:"cpu.fill").font(.system(size:24,weight:.regular))
+            Image(systemName:Self.processorSymbol).font(.system(size:24,weight:.regular))
                 .foregroundColor(Paint.mint).frame(width:42,height:42).instrument(radius:12)
             VStack(alignment:.leading,spacing:4) {
                 Text(SystemInfo.title).font(.system(size:17,weight:.semibold)).lineLimit(1)
@@ -262,7 +267,7 @@ struct Panel: View {
                     .lineLimit(1).minimumScaleFactor(0.82)
             }
             Spacer()
-            if SystemInfo.supported,let rules=model.automation.rules,let source=model.supply {
+            if model.access.supported,let rules=model.automation.rules,let source=model.supply {
                 let name=rules.assignments[source]?.title ?? "Keep current"
                 Button(action:model.showPresetEditor) {
                     HStack(spacing:7) {
@@ -284,7 +289,7 @@ struct Panel: View {
             }.buttonStyle(InsetButton(radius:14))
                 .help("About monitoring and available power controls")
                 .accessibilityLabel("Help")
-                .popover(isPresented:$showHelp,arrowEdge:.bottom) { HelpPanel() }
+                .popover(isPresented:$showHelp,arrowEdge:.bottom) { HelpPanel(model:model) }
         }.padding(.horizontal,24).frame(height:70)
     }
     private var left:some View {
@@ -342,7 +347,7 @@ struct Panel: View {
             else {Image(systemName:state.0).foregroundColor(state.0=="checkmark.circle" ? Paint.mint : state.2).font(.system(size:15))}
             Text(state.1).font(.system(size:12,weight:.medium)).foregroundColor(state.2).lineLimit(2)
             Spacer()
-            if SystemInfo.supported {eppActions}
+            if model.access.supported {eppActions}
         }.padding(.horizontal,22).frame(height:64)
             .background(Paint.surface.opacity(0.44))
             .overlay(Rectangle().fill(Paint.line).frame(height:1),alignment:.top)
@@ -351,7 +356,7 @@ struct Panel: View {
         VStack(spacing:0) {
             header
             HStack(spacing:16) {
-                if SystemInfo.supported {left} else {MonitoringOverview(model:model)}
+                if model.access.supported {left} else {MonitoringOverview(model:model)}
                 VStack(spacing:12) {
                     Monitoring(model:model).instrument()
                     Trend(metric:.frequency,history:model.history).frame(width:388,height:144).instrument()

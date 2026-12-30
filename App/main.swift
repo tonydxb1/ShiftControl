@@ -7,6 +7,7 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
     var model:Dashboard!
     private(set) var status:StatusMenu?
     private var errorToken:AnyCancellable?
+    private var supportToken:AnyCancellable?
     private var dashboardOpen=false
     func applicationDidFinishLaunching(_ notification:Notification) {
         NSApp.appearance=NSAppearance(named:.darkAqua)
@@ -16,10 +17,10 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
         menu.setSubmenu(main,for:appItem)
         main.addItem(withTitle:"About ShiftControl",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
         main.addItem(.separator())
-        if SystemInfo.supported {
-            main.addItem(withTitle:"Edit Presets…",action:#selector(editPresets),keyEquivalent:",").target=self
-            main.addItem(.separator())
-        }
+        let editPresetsItem=main.addItem(withTitle:"Edit Presets…",action:#selector(editPresets),keyEquivalent:",")
+        editPresetsItem.target=self
+        let editDivider=NSMenuItem.separator()
+        main.addItem(editDivider)
         main.addItem(withTitle:"Hide ShiftControl",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
         main.addItem(withTitle:"Quit ShiftControl",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let edit=NSMenu(title:"Edit")
@@ -37,6 +38,10 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
         windowMenu.addItem(withTitle:"Close to Menu Bar",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         NSApp.mainMenu=menu
         model=Dashboard()
+        supportToken=model.$access.sink { state in
+            editPresetsItem.isHidden = !state.supported
+            editDivider.isHidden = !state.supported
+        }
         let view=NSHostingView(rootView:Panel(model:model))
         window=NSWindow(contentRect:NSRect(origin:.zero,size:Panel.size),styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
         window.contentView=view
@@ -50,6 +55,11 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
         window.backgroundColor=NSColor(Paint.base)
         window.center()
         #if SNAPSHOT
+        if CommandLine.arguments.contains("--compatibility-tests") {
+            installMenu()
+            exerciseCompatibility(delegate:self)
+            return
+        }
         if (CommandLine.arguments.contains("--layout-only") || CommandLine.arguments.contains("--design-preview")) {
             window.alphaValue=0
             window.orderBack(nil)
@@ -139,7 +149,7 @@ let app=NSApplication.shared
 let delegate=Delegate()
 app.delegate=delegate
 #if SNAPSHOT
-app.setActivationPolicy((CommandLine.arguments.contains("--layout-only") || CommandLine.arguments.contains("--design-preview")) ? .accessory : .regular)
+app.setActivationPolicy((CommandLine.arguments.contains("--compatibility-tests") || CommandLine.arguments.contains("--layout-only") || CommandLine.arguments.contains("--design-preview")) ? .accessory : .regular)
 #else
 app.setActivationPolicy(CommandLine.arguments.contains("--menu-bar") ? .accessory : .regular)
 #endif

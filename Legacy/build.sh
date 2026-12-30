@@ -18,11 +18,29 @@ app="$out/ShiftControl Legacy.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 sed "s/MIN_OS/$target/" Legacy/Info.plist > "$app/Contents/Info.plist"
 cp Icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+# Recent Apple linkers can emit LC_MAIN even with a pre-10.8 target.
+# Prefer ld-classic where Apple provides it and check the actual load command.
+compiler=${CC:-cc}
+old_start=no
+case "$target" in
+    10.[5-7]|10.[5-7].*) old_start=yes ;;
+esac
+classic=$("$compiler" -print-prog-name=ld-classic 2>/dev/null || true)
 compile() {
-    "${CC:-cc}" -arch "$arch" -mmacosx-version-min="$target" -std=gnu99 -Os -Wall -Wextra \
+    if [ "$old_start" = yes ] && [ -x "$classic" ]; then
+        set -- -Wl,-ld_classic "$@"
+    fi
+    "$compiler" -arch "$arch" -mmacosx-version-min="$target" -std=gnu99 -Os -Wall -Wextra \
         -Wno-deprecated-declarations -framework Cocoa -framework IOKit "$@"
 }
 compile Legacy/Monitor.m -o "$app/Contents/MacOS/ShiftControlLegacy"
+if [ "$old_start" = yes ]; then
+    otool -l "$app/Contents/MacOS/ShiftControlLegacy" | awk '
+        $1 == "cmd" && $2 == "LC_UNIXTHREAD" { found = 1 }
+        $1 == "cmd" && $2 == "LC_MAIN" { modern = 1 }
+        END { exit !(found && !modern) }
+    ' || { echo "This linker did not produce a pre-10.8 executable. Try an older Xcode." >&2; exit 1; }
+fi
 if [ -x /usr/bin/codesign ]; then
     /usr/bin/codesign --force --sign - "$app"
     /usr/bin/codesign --verify "$app"

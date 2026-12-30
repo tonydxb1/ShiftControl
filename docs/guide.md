@@ -2,6 +2,12 @@
 
 Check the [model matrix and test instructions](compatibility.md) first. The main app targets Intel MacBook Pro models running macOS 11 or later. It checks system support before enabling EPP or Low Power Mode. Temperature, frequency and load are sampled independently. Classic and Legacy have [separate instructions](../Legacy/README.md).
 
+## Availability after login and wake
+
+ShiftControl rechecks Speed Shift when the dashboard or menu opens, after wake, on power or policy changes and every five seconds while the controls are visible. A late-loading CPU service can enable the controls without restarting the app. A new macOS override disables them again. Low Power Mode is checked separately. Neither automatic service is required for these checks.
+
+After sleep, ShiftControl clears an earlier EPP confirmation even if the macOS revision counter stayed unchanged. **Read EPP** obtains a fresh confirmation. An active Auto Switch assignment can also confirm the value after wake. Your pending target remains editable.
+
 ## Menu bar
 
 Click the **speedometer** icon near the clock. The menu shows the latest verified EPP, power source, live CPU speed and temperature. A checkmark beside a preset means its value matches the verified default and all seven workload settings. **Auto** describes the preset assigned to the current power source. A manual change can leave that assignment different from the verified EPP.
@@ -72,7 +78,7 @@ While enabled, each verified **Apply EPP**, **Apple defaults** or automatic swit
 
 At startup the [launchd job](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) runs a separate restore executable once for the Mac. It waits up to about a minute for the CPU service, checks compatibility, restores only EPP, verifies the result and exits. It uses no password at boot. It never opens the app or creates a login item. It does not run on wake or continuously override macOS. After an update, the helper checks the OS, hardware, local Apple profiles and live policy again. If validation fails, it skips the write. A failed write triggers an attempt to restore the pre-write EPP values.
 
-Open ShiftControl to see the saved setting. The boot record identifies the saved policy by boot session and XCPM counter. The separate automatic report tracks the assigned preset. If the reading is unverified, use **Read EPP** to check it. Turn **Restore EPP at boot** off and approve removal before deleting the app. This leaves the current EPP unchanged and removes the following system files.
+Open ShiftControl to see the saved setting. The boot record identifies the saved policy by boot session and XCPM counter. The app checks its publication time before treating it as current after wake. The separate automatic report tracks the assigned preset. If the reading is unverified, use **Read EPP** to check it. Turn **Restore EPP at boot** off and approve removal before deleting the app. This leaves the current EPP unchanged and removes the following system files.
 
 - `/Library/LaunchDaemons/local.shiftcontrol.intel.restore.plist`
 - `/Library/PrivilegedHelperTools/local.shiftcontrol.intel.restore`
@@ -111,6 +117,7 @@ The app is written to Build/ShiftControl.app. Build scripts use the macOS SDK, c
 - The startup tests use temporary files, a simulated CPU device, simulated boot sessions and a mock job manager. They cover installation and removal, profile updates, failed and partial writes, reboot, same-boot suppression, missing hardware, invalid records, file permissions and rollback.
 - The optional command `./test.sh --transport` exercises the process and staging path using a test executable that refuses to run as root. The test removes the privilege prompt and sends no device commands.
 - The optional command `./build.sh --snapshots` builds a separate Preview.app with administrative actions compiled out. Run `./Build/Preview.app/Contents/MacOS/ShiftControl` from this folder to capture its own window and test controls. Leave the preview focused while it runs. Add `--layout-only` for an invisible preview of both startup switch states. The hidden **--design-preview** option reads the installed preset values and active power assignments, then captures the preview dashboard, editor and menu summary in Build. Use **--design-tests** to run this capture with the dashboard visible and then verify the controls. For a shorter test, **--controls-only** exercises the dashboard with the default shortcuts.
+- Run `./Build/Preview.app/Contents/MacOS/ShiftControl --compatibility-tests` to exercise login recovery, an override transition, a pending edit and post-wake verification in a hidden preview.
 - Run `./Build/Preview.app/Contents/MacOS/ShiftControl --menu-tests` to test the status item, menu actions, window closing and reopening, and sensor sampling. Keep the preview focused and let it dismiss the test menu on its own. CPU and power changes are intercepted in this build.
 - Tests/LiveSensors.swift is an optional read-only probe. Compile with `xcrun swiftc -O -lIOReport App/Frequency.swift App/CPUTemperature.swift Tests/LiveSensors.swift -o Build/LiveSensors` after building the app. Running `Build/LiveSensors` prints 10 samples and exits.
 

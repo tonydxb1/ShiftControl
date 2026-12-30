@@ -14,3 +14,14 @@ const char *shiftEPPStatus(int *factoryEPP) {
     if (factoryEPP) *factoryEPP=reason ? -1 : defaults.base;
     return reason;
 }
+
+int shiftAppleProfileCount(void) {
+    const Model *model=currentModel();
+    if (!model) return -1;
+    Values defaults={0};
+    return appleDefaults(model,NULL,&defaults);
+}
+bool shiftCPUOffersEPP(void) {
+    unsigned a,b,c,d;
+    return __get_cpuid(6,&a,&b,&c,&d) && (a&(1u<<7)) && (a&(1u<<10));
+}

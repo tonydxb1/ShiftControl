@@ -6,3 +6,5 @@
 bool shiftIntelNotebook(void) { return true; }
 bool shiftPowerSupported(void) { return true; }
 const char *shiftEPPStatus(int *epp) { *epp=128; return NULL; }
+int shiftAppleProfileCount(void) { return 3; }
+bool shiftCPUOffersEPP(void) { return true; }
