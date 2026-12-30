@@ -296,13 +296,38 @@ int main(int argc, char **argv) {
 
     // Two boards have 13% in the resource. Exercise the possible fixed-point
     // GET representation with the simulator asserting SET resubmits exactly 13.
-    if (stock.classes[0].scale[0]==13) {
-        reset();
-        device.live.classes[0].scale[0]=12;
-        Vector normalized=device.live;
-        assert(run("apply","185") && run("restore",NULL));
-        assert(!memcmp(&normalized,&device.live,sizeof(normalized)));
+    reset();
+    unsigned converted=0;
+    for (int i=0;i<16;i++) {
+        Class *c=&device.live.classes[i];
+        if (!c->name[0]) continue;
+        for (int k=c->lo;k<=c->hi;k++) {
+            if (c->scale[k]!=13) continue;
+            c->scale[k]=12;
+            converted++;
+        }
     }
+    bool expectedScale=!strcmp(model->model,"MacBookPro15,4") || !strcmp(model->model,"MacBookPro16,3");
+    assert(converted==(expectedScale ? 3u : 0u));
+    if (converted) {
+        Vector normalized=device.live;
+        assert(run("read",NULL));
+        assert(run("apply","185") && run("reapply","185") && run("restore",NULL));
+        assert(device.writes==3 && !memcmp(&normalized,&device.live,sizeof(normalized)));
+        assert(run("check",NULL) && !memcmp(&normalized,&device.live,sizeof(normalized)));
+        puts("Passed normalized 12% readback, 13% submission and restore.");
+    }
+    // A readback of 12 is only valid for a corresponding 13 in this board's
+    // Apple vector. For example, it cannot replace a 25 on another class.
+    reset();
+    for (int i=0;i<16;i++) {
+        Class *c=&device.live.classes[i];
+        if (c->name[0] && c->scale[c->lo]!=13) {
+            c->scale[c->lo]=12;
+            break;
+        }
+    }
+    assert(!run("apply","185") && !device.writes);
     for (int n = 0; n <= 255; ++n) {
         reset();
         char number[4];

@@ -14,7 +14,7 @@ for name in "$main" "$legacy" "$classic"; do
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/ShiftControl.app/Contents/Info.plist)" = "1.9"
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' 'Build/legacy-x86_64/ShiftControl Legacy.app/Contents/Info.plist')" = "10.6"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "11"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "12"
 otool -l "Build/legacy-x86_64/ShiftControl Legacy.app/Contents/MacOS/ShiftControlLegacy" | awk '
     $1 == "cmd" && $2 == "LC_UNIXTHREAD" { found = 1 }
     $1 == "cmd" && $2 == "LC_MAIN" { modern = 1 }
@@ -25,7 +25,7 @@ ditto --noextattr --norsrc "Build/legacy-x86_64/ShiftControl Legacy.app" "$work/
 ditto --noextattr --norsrc "Build/legacy-classic/ShiftControl Classic.app" "$work/$classic/ShiftControl Classic.app"
 cp "Tests/Check Compatibility.command" "$work/$main/"
 cat > "$work/$main/Read Me.txt" <<'MAIN'
-SHIFTCONTROL 1.9 BETA  •  BUILD 11  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
+SHIFTCONTROL 1.9 BETA  •  BUILD 12  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
 
 First, open Check Compatibility.command beside the app. It prints a local
 report without an administrator prompt. Nothing is changed or uploaded.
@@ -94,6 +94,11 @@ for name in "$main" "$legacy" "$classic"; do
 done
 cd "$work"
 codesign --verify --deep --strict "verified/$main/ShiftControl.app"
+dependencies="$(otool -L "verified/$main/ShiftControl.app/Contents/MacOS/ShiftControl")"
+if [[ "$dependencies" == *libIOReport* ]]; then
+    echo "The CPU sensor library must be optional on launch." >&2
+    exit 1
+fi
 codesign --verify --deep --strict "verified/$legacy/ShiftControl Legacy.app"
 test -x "verified/$main/Check Compatibility.command"
 test -x "verified/$classic/ShiftControl Classic.app/Contents/MacOS/ShiftControlClassic"

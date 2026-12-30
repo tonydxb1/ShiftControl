@@ -1,4 +1,4 @@
-# Intel MacBook Pro test builds • ShiftControl 1.9 build 11
+# Intel MacBook Pro test builds • ShiftControl 1.9 build 12
 
 **Start with the read-only check.** Extract the whole 1.9 beta folder and open **Check Compatibility.command** beside ShiftControl.app. The command samples the CPU for one second without requesting administrator access. It prints a report in Terminal. It does not collect a serial number, open a network connection or change a power setting. If Terminal closes automatically, run the following command from the extracted folder.
 
@@ -63,6 +63,6 @@ Only run an administrator command for code you trust. No administrator command i
 
 ## Evidence for this beta
 
-- On the physical MacBookPro16,1, the new helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report also returned per-thread frequency and CPU temperature. No beta job was installed.
-- Offline tests exercised 41 Apple vector entries on a simulated XCPM device. Some CPU options share identical vectors. They covered every EPP value from 0 to 255, forced reapplication, restore, helper failures, power transitions, simulated wake, startup, overrides and rollback. The model tests include all 27 earlier Intel identifiers. No Apple resource data is packaged.
+- On the physical MacBookPro16,1, the new helper changed the base EPP from 185 to 186 and returned all eight readings to 185. The live report returned active frequency across 16 threads and CPU temperature. A second build with the optional frequency library deliberately unavailable still showed CPU load, temperature and EPP eligibility. No beta job was installed.
+- Offline tests exercised 41 Apple vector entries on a simulated XCPM device. Those 41 entries contain 26 distinct byte sequences. Tests covered every EPP value from 0 to 255, forced reapplication, restore, helper failures, power transitions, simulated wake, startup, overrides and rollback. Tests for the four entries on MacBookPro15,4 and 16,3 also covered apply, reapply, check and restore with the truncated scale in all three affected positions. The model tests include all 27 earlier Intel identifiers. No Apple resource data is packaged.
 - The other 13 Speed Shift model identifiers, other OS builds, actual reboots, sleep/wake and charger transitions with this beta have not been verified on hardware. Older menu bar builds are experimental. The Legacy executable was checked for the pre-10.8 launch format. The Classic menu entry point was exercised with simulated 32-bit and 64-bit system calls. See the [Legacy notes](../Legacy/README.md).

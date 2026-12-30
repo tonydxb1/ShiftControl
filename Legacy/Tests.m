@@ -60,28 +60,108 @@ static void checkSource(void) {
     assert(!batterySource(d));
 }
 
+static void addReading(CounterSet *set, NSString *name, int64_t value) {
+    BOOL actual;
+    int64_t threadID;
+    assert(counterName(name, &threadID, &actual));
+    recordCounter(set, threadID, actual, value);
+}
+
 static void checkFrequency(void) {
+    int64_t index;
+    BOOL actual;
+    assert(!counterName(nil, &index, &actual));
+    assert(!counterName(@"MSR_IA32_ACNT", &index, &actual));
+    assert(!counterName(@"MSR_IA32_MCNT -1", &index, &actual));
+    assert(!counterName(@"MSR_IA32_APERF 1x", &index, &actual));
+    assert(!counterName(@"MSR_IA32_MPERF 2 3", &index, &actual));
+    assert(!counterName(@"MSR_IA32_OTHER 2", &index, &actual));
+    assert(!counterName(@"MSR_IA32_ACNT 9223372036854775808", &index, &actual));
+    assert(counterName(@" MSR_IA32_APERF\t9223372036854775807 ", &index, &actual));
+    assert(index == INT64_MAX && actual);
+
     Frequency f = {0};
-    f.threads = 2;
     f.ghz = 2;
-    Counts data[2] = {{100,100}, {100,100}};
-    assert(nextGHz(&f, data, 1) < 0);
-    data[0].actual += 150;
-    data[0].reference += 50;
-    data[1].actual += 50;
-    data[1].reference += 150;
-    assert(nextGHz(&f, data, 2) == 2);
-    assert(nextGHz(&f, data, 3) < 0);
-    data[1].actual = -1;
-    assert(nextGHz(&f, data, 4) < 0);
-    data[1].actual = 200;
-    assert(nextGHz(&f, data, 5) < 0);
-    data[0].reference++;
-    data[0].actual = 0;
-    assert(nextGHz(&f, data, 6) < 0);
-    data[0].reference++;
-    data[0].actual++;
-    assert(nextGHz(&f, data, 25) < 0);
+    CounterSet first = {0}, second = {0};
+    addReading(&first, @"MSR_IA32_MPERF  4096", 100);
+    addReading(&first, @"MSR_IA32_APERF 4096", 100);
+    addReading(&first, @"MSR_IA32_MCNT 03", 100);
+    addReading(&first, @"MSR_IA32_ACNT 3", 100);
+    addReading(&first, @"MSR_IA32_APERF 3", 100); // Identical alias.
+    addReading(&first, @"MSR_IA32_MCNT 7", -1);
+    addReading(&first, @"MSR_IA32_ACNT 7", 100);   // Incomplete.
+    assert(completePairs(&first) && first.count == 2 && first.rows[0].threadID == 3);
+    assert(nextGHz(&f, &first, 1) < 0);
+    addReading(&second, @"MSR_IA32_APERF 3", 250);
+    addReading(&second, @"MSR_IA32_MCNT 3", 150);
+    addReading(&second, @"MSR_IA32_ACNT 4096", 150);
+    addReading(&second, @"MSR_IA32_MPERF 4096", 250);
+    assert(completePairs(&second));
+    assert(nextGHz(&f, &second, 2) == 2);
+    assert(nextGHz(&f, &second, 3) < 0); // No elapsed active time.
+    second.rows[1].threadID++;
+    second.rows[1].actual += 5;
+    second.rows[1].reference += 10;
+    assert(nextGHz(&f, &second, 4) < 0); // Same count, different IDs.
+    second.rows[1].actual += 5;
+    second.rows[1].reference += 10;
+    assert(nextGHz(&f, &second, 5) == 1);
+    second.rows[0].actual = 0;
+    second.rows[1].reference++;
+    assert(nextGHz(&f, &second, 6) < 0);
+    second.rows[0].reference++;
+    second.rows[0].actual++;
+    assert(nextGHz(&f, &second, 25) < 0);
+    addReading(&second, @"MSR_IA32_ACNT 3", 999);
+    assert(!completePairs(&second) && second.ambiguous);
+    assert(nextGHz(&f, &second, 26) < 0);
+    assert(nextGHz(&f, &first, 27) < 0);
+
+    CounterSet limit = {0};
+    int i;
+    for (i = 0; i <= maxThreads; i++) recordCounter(&limit, i, YES, 1);
+    assert(!completePairs(&limit) && limit.ambiguous);
+}
+
+// Fake IOReport rows test the actual source-selection and parsing path.
+static int attempts;
+static CFDictionaryRef fakeGroup(CFStringRef group, CFStringRef sub, uint64_t a, uint64_t b, uint64_t c) {
+    assert(CFEqual(group, CFSTR("pmtelemetry_cpu")) && !a && !b && !c);
+    assert(attempts == 0 ? sub && CFEqual(sub, CFSTR("msr")) : !sub);
+    attempts++;
+    NSDictionary *actual = [NSDictionary dictionaryWithObject:@"MSR_IA32_APERF 73" forKey:@"name"];
+    NSDictionary *nominal = [NSDictionary dictionaryWithObject:@"MSR_IA32_MPERF 73" forKey:@"name"];
+    NSArray *rows = sub ? [NSArray arrayWithObject:actual] : [NSArray arrayWithObjects:actual, nominal, nil];
+    return (CFDictionaryRef)[[NSDictionary alloc] initWithObjectsAndKeys:rows, @"IOReportChannels", nil];
+}
+static CFTypeRef fakeSubscribe(CFAllocatorRef a, CFMutableDictionaryRef channels,
+                               CFMutableDictionaryRef *accepted, uint64_t b, CFTypeRef c) {
+    assert(!a && !b && !c);
+    *accepted = CFDictionaryCreateMutableCopy(NULL, 0, channels);
+    return CFRetain(channels);
+}
+static CFDictionaryRef fakeSample(CFTypeRef subscription, CFMutableDictionaryRef channels, CFTypeRef context) {
+    assert(subscription == channels && !context);
+    return (CFDictionaryRef)CFRetain(channels);
+}
+static CFStringRef fakeName(CFDictionaryRef row) {
+    return CFDictionaryGetValue(row, CFSTR("name"));
+}
+static int64_t fakeValue(CFDictionaryRef row, int32_t index) {
+    assert(row && index == 0);
+    return 2222;
+}
+static void checkDiscovery(void) {
+    Frequency f = {0};
+    f.name = fakeName;
+    f.integer = fakeValue;
+    f.sample = fakeSample;
+    discoverChannels(&f, fakeGroup, fakeSubscribe);
+    assert(attempts == 2 && f.subscription);
+    assert(activeGHz(&f) < 0);
+    assert(f.previous.count == 1 && f.previous.rows[0].threadID == 73);
+    stopFrequency(&f);
+    assert(!f.subscription && !f.channels);
 }
 
 int main(void) {
@@ -95,6 +175,7 @@ int main(void) {
     checkSMC();
     checkSource();
     checkFrequency();
+    checkDiscovery();
     [pool drain];
     puts("Legacy monitor checks passed.");
     return 0;

@@ -63,6 +63,36 @@ import Foundation
         invalid.record("MSR_IA32_MCNT 0",101)
         precondition(invalid.pairs == nil)
 
+        var requests=[String]()
+        let partial=FrequencyDiscovery.select({ group -> Int? in
+            requests.append(group ?? "full")
+            return requests.count
+        },sample:{ $0 == 1 ? invalid : sample(100,50) })
+        precondition(partial==2 && requests==["msr","full"])
+        requests.removeAll()
+        let narrow=FrequencyDiscovery.select({ group -> Int? in
+            requests.append(group ?? "full")
+            return requests.count
+        },sample:{ _ in sample(0,0) })
+        precondition(narrow==1 && requests==["msr"])
+        let missing=FrequencyDiscovery.select({ _ -> Int? in nil },sample:{_ in preconditionFailure("Missing source sampled")})
+        precondition(missing==nil)
+        let incomplete=FrequencyDiscovery.select({ _ in 1 },sample:{ _ in invalid })
+        precondition(incomplete==nil)
+        precondition(IOReportAPI(lookup:{_ in nil})==nil)
+        // The resolver must reject a partially available API before making
+        // even one call. Addresses returned by this stub are never invoked.
+        let symbols=["IOReportCopyChannelsInGroup","IOReportCreateSubscription","IOReportCreateSamples",
+                     "IOReportChannelGetChannelName","IOReportSimpleGetIntegerValue"]
+        for omitted in symbols {
+            var lookedUp=[String]()
+            let result=IOReportAPI { name in
+                lookedUp.append(name)
+                return name==omitted ? nil : UnsafeMutableRawPointer(bitPattern:1)
+            }
+            precondition(result==nil && lookedUp.last==omitted)
+        }
+
         var window = FrequencyWindow()
         var old = sample(10,20,2)
         old.record("MSR_IA32_MPERF  15",150)
@@ -122,6 +152,6 @@ import Foundation
         precondition(Metric.temperature.scale(h.samples).contains(65))
         h.add(point(200,nil,61))
         precondition(h.samples.count==1 && h.mean(.frequency)==nil && h.span==10)
-        print("Passed CPU sensor selection, decoding, counter pairing, frequency averaging, retry, history and gap tests.")
+        print("Passed optional IOReport loading, fallback channel discovery, CPU sensor selection, decoding, counter pairing, frequency averaging, retry, history and gap tests.")
     }
 }

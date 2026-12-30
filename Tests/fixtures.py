@@ -10,6 +10,7 @@ assert len(models) == len(dict(models)) == len({board for _, board in models}) =
 folder = pathlib.Path("Build/models")
 folder.mkdir(exist_ok=True)
 paths = []
+distinct = set()
 missing = []
 for model, board in models:
     source = resources / (board + ".plist")
@@ -22,9 +23,10 @@ for model, board in models:
         assert len(data) == 7668, (model, index, len(data))
         path = folder / f"{model}-{index}"
         path.write_bytes(data)
+        distinct.add(data)
         paths.append(str(path))
 if missing:
     print("No local fixtures for " + ", ".join(missing), file=sys.stderr)
     sys.exit(1)
 pathlib.Path("Build/models.list").write_text("\n".join(paths) + "\n")
-print(f"Collected {len(paths)} Apple profiles across {len(models)} board IDs.")
+print(f"Collected {len(paths)} Apple profiles ({len(distinct)} distinct byte sequences) across {len(models)} board IDs.")

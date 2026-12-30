@@ -12,7 +12,7 @@ final class IntelFrequency {
 
     init() {
         reference = Self.referenceGHz()
-        source = reference == nil ? nil : FrequencySource()
+        source = reference == nil ? nil : FrequencySource.discover()
     }
 
     /// The active-time weighted mean over the elapsed interval. Call on one queue.
@@ -96,48 +96,87 @@ struct FrequencyWindow {
     }
 }
 
+// A private framework may be absent, or export only some of these functions.
+// Resolve the complete set from the system image before making any calls.
+// Keep the library loaded while subscriptions and their CF objects can exist.
+struct IOReportAPI {
+    typealias CopyGroup = @convention(c) (CFString, CFString?, UInt64, UInt64, UInt64) -> Unmanaged<CFDictionary>?
+    typealias Subscribe = @convention(c) (CFAllocator?, CFMutableDictionary, UnsafeMutablePointer<Unmanaged<CFMutableDictionary>?>, UInt64, CFTypeRef?) -> Unmanaged<CFTypeRef>?
+    typealias Sample = @convention(c) (CFTypeRef, CFMutableDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
+    typealias ChannelName = @convention(c) (CFDictionary) -> Unmanaged<CFString>?
+    typealias Integer = @convention(c) (CFDictionary, Int32) -> Int64
+
+    let copyGroup: CopyGroup
+    let subscribe: Subscribe
+    let sample: Sample
+    let channelName: ChannelName
+    let integer: Integer
+
+    static let shared: IOReportAPI? = {
+        guard let library=dlopen("/usr/lib/libIOReport.dylib",RTLD_LOCAL | RTLD_LAZY) else {return nil}
+        let result=IOReportAPI { dlsym(library,$0) }
+        if result == nil { dlclose(library) }
+        return result
+    }()
+
+    init?(lookup:(String) -> UnsafeMutableRawPointer?) {
+        guard let group=lookup("IOReportCopyChannelsInGroup"),
+              let subscription=lookup("IOReportCreateSubscription"),
+              let data=lookup("IOReportCreateSamples"),
+              let name=lookup("IOReportChannelGetChannelName"),
+              let value=lookup("IOReportSimpleGetIntegerValue") else { return nil }
+        copyGroup=unsafeBitCast(group,to:CopyGroup.self)
+        subscribe=unsafeBitCast(subscription,to:Subscribe.self)
+        sample=unsafeBitCast(data,to:Sample.self)
+        channelName=unsafeBitCast(name,to:ChannelName.self)
+        integer=unsafeBitCast(value,to:Integer.self)
+    }
+}
+
+// Some OS builds expose the subgroup but omit its actual/reference counter
+// pairs. A nonempty channel list alone does not establish a usable source.
+enum FrequencyDiscovery {
+    static func select<Source>(_ open:(String?) -> Source?,
+                               sample:(Source) -> FrequencyCounters?) -> Source? {
+        for subgroup:String? in ["msr",nil] {
+            if let source=open(subgroup), sample(source)?.pairs != nil {return source}
+        }
+        return nil
+    }
+}
+
 private final class FrequencySource {
+    private let api: IOReportAPI
     private let channels: CFMutableDictionary
     private let subscription: CFTypeRef
 
-    init?() {
-        // Prefer the narrow subgroup. Some drivers may expose a group without it.
-        func channelsIn(_ subgroup: CFString?) -> CFDictionary? {
-            guard let available = copyGroup("pmtelemetry_cpu" as CFString, subgroup, 0, 0, 0)?.takeRetainedValue(),
-                  let rows = (available as NSDictionary)["IOReportChannels"] as? [NSDictionary],
-                  !rows.isEmpty else { return nil }
-            return available
-        }
-        guard let available = channelsIn("msr" as CFString) ?? channelsIn(nil),
-              let selected = CFDictionaryCreateMutableCopy(nil, 0, available) else { return nil }
-        var accepted: Unmanaged<CFMutableDictionary>?
+    static func discover() -> FrequencySource? {
+        guard let api=IOReportAPI.shared else {return nil}
+        return FrequencyDiscovery.select({ FrequencySource(api:api,subgroup:$0) },
+                                         sample:{ $0.snapshot() })
+    }
+
+    private init?(api:IOReportAPI,subgroup:String?) {
+        self.api=api
+        guard let available=api.copyGroup("pmtelemetry_cpu" as CFString,subgroup as CFString?,0,0,0)?.takeRetainedValue(),
+              let rows=(available as NSDictionary)["IOReportChannels"] as? [NSDictionary], !rows.isEmpty,
+              let selected=CFDictionaryCreateMutableCopy(nil,0,available) else {return nil}
+        var accepted:Unmanaged<CFMutableDictionary>?
         defer { accepted?.release() }
-        guard let sub = subscribe(nil, selected, &accepted, 0, nil)?.takeRetainedValue() else { return nil }
-        channels = selected
-        subscription = sub
+        guard let sub=api.subscribe(nil,selected,&accepted,0,nil)?.takeRetainedValue() else {return nil}
+        channels=selected
+        subscription=sub
     }
 
     func snapshot() -> FrequencyCounters? {
-        guard let data = sample(subscription, channels, nil)?.takeRetainedValue(),
-              let rows = (data as NSDictionary)["IOReportChannels"] as? [NSDictionary] else { return nil }
-        var result = FrequencyCounters()
+        guard let data=api.sample(subscription,channels,nil)?.takeRetainedValue(),
+              let rows=(data as NSDictionary)["IOReportChannels"] as? [NSDictionary] else {return nil}
+        var result=FrequencyCounters()
         for row in rows {
-            let channel = row as CFDictionary
-            guard let name = channelName(channel)?.takeUnretainedValue() as String? else { continue }
-            result.record(name, channelInteger(channel, 0))
+            let channel=row as CFDictionary
+            guard let name=api.channelName(channel)?.takeUnretainedValue() as String? else {continue}
+            result.record(name,api.integer(channel,0))
         }
         return result
     }
 }
-
-// Read-only libIOReport API. Create/Copy returns retained objects, Get borrows.
-@_silgen_name("IOReportCopyChannelsInGroup")
-private func copyGroup(_ group: CFString, _ subgroup: CFString?, _ a: UInt64, _ b: UInt64, _ c: UInt64) -> Unmanaged<CFDictionary>?
-@_silgen_name("IOReportCreateSubscription")
-private func subscribe(_ allocator: CFAllocator?, _ channels: CFMutableDictionary, _ accepted: UnsafeMutablePointer<Unmanaged<CFMutableDictionary>?>, _ flags: UInt64, _ context: CFTypeRef?) -> Unmanaged<CFTypeRef>?
-@_silgen_name("IOReportCreateSamples")
-private func sample(_ subscription: CFTypeRef, _ channels: CFMutableDictionary, _ context: CFTypeRef?) -> Unmanaged<CFDictionary>?
-@_silgen_name("IOReportChannelGetChannelName")
-private func channelName(_ channel: CFDictionary) -> Unmanaged<CFString>?
-@_silgen_name("IOReportSimpleGetIntegerValue")
-private func channelInteger(_ channel: CFDictionary, _ index: Int32) -> Int64

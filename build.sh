@@ -15,7 +15,7 @@ if [[ "${1:-}" == "--snapshots" ]]; then
 fi
 cp Build/ShiftHelper "$app/Contents/Helpers/ShiftHelper"
 cp Icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
-xcrun swiftc -target x86_64-apple-macos11 -import-objc-header App/Capability.h Build/Capability.o -module-cache-path Build/modules -lIOReport -warnings-as-errors "${flags[@]}" App/*.swift Build/Embedded.swift -o "$app/Contents/MacOS/ShiftControl"
+xcrun swiftc -target x86_64-apple-macos11 -import-objc-header App/Capability.h Build/Capability.o -module-cache-path Build/modules -warnings-as-errors "${flags[@]}" App/*.swift Build/Embedded.swift -o "$app/Contents/MacOS/ShiftControl"
 /usr/bin/codesign --force --sign - --options runtime "$app"
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
 echo "Built $app"

@@ -34,7 +34,7 @@ The two [Intel CPU targets](https://clang.llvm.org/doxygen/Driver_2ToolChains_2A
 - CPU load is the overall busy fraction between two Mach CPU tick samples. The power source comes from the internal battery's [IOKit description](https://developer.apple.com/documentation/iokit/1523867-iopsgetpowersourcedescription).
 - The EPP line checks [Intel CPUID leaf 6, EAX bits 7 and 10](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=462). It shows hardware capability only. The monitor cannot report or change the current policy.
 - Temperature uses read-only AppleSMC requests for two-byte `sp78` readings. The menu names the [sensor](https://github.com/acidanthera/VirtualSMC/blob/master/Docs/iStat.txt) used. `TCXC` and `TC0D` take priority. **CPU proximity** (`TC0P`) measures near the CPU and can be cooler than the die.
-- Active speed requires a 64-bit build, a reference clock and complete per-thread counters from the private IOReport interface. The GHz printed in a CPU model name is a specification. Missing sensors or invalid samples show as unavailable.
+- Active speed requires a 64-bit build and a reference clock. Legacy matches IOReport’s ACNT/MCNT or APERF/MPERF counters by thread ID and shows an active-time weighted mean over complete pairs. It checks the full CPU group if the MSR subgroup has no usable pairs. Conflicting readings or a change in reporting threads interrupt the estimate until two consistent samples arrive. The GHz printed in a CPU model name is a specification. Missing sensors or invalid samples show as unavailable.
 
 ## Native verification
 
