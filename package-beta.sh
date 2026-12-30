@@ -7,26 +7,47 @@ mkdir -p Build
 work="$(mktemp -d Build/IntelBeta.XXXXXXXX)"
 main=ShiftControl-1.9-beta-Intel
 legacy=ShiftControl-Legacy-Intel64
+native="Build/legacy-x86_64/ShiftControl Legacy.app"
+bits="64-bit Intel"
+archs=(x86_64)
+if [[ $# != 0 ]]; then
+    if [[ $# != 2 || "$1" != --universal ]]; then
+        echo "Usage: $0 [--universal Build/IntelLegacy.XXXXXXXX]" >&2
+        exit 2
+    fi
+    native="$2/ShiftControl Legacy.app"
+    legacy=ShiftControl-Legacy-Intel
+    bits="32-bit and 64-bit Intel"
+    archs=(i386 x86_64)
+    cmp Legacy/Runtime-notice.txt "$native/Contents/Resources/Runtime-notice.txt"
+fi
 classic=ShiftControl-Classic-CoreDuo
 for name in "$main" "$legacy" "$classic"; do
     mkdir "$work/$name"
     cp LICENSE "$work/$name/LICENSE.txt"
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/ShiftControl.app/Contents/Info.plist)" = "1.9"
-test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' 'Build/legacy-x86_64/ShiftControl Legacy.app/Contents/Info.plist')" = "10.5"
+test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$native/Contents/Info.plist")" = "10.5"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "14"
-for app in "Build/legacy-x86_64/ShiftControl Legacy.app" "Build/legacy-classic/ShiftControl Classic.app"; do
-    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 4
+for app in "$native" "Build/legacy-classic/ShiftControl Classic.app"; do
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 5
 done
 cmp Legacy/Classic.py 'Build/legacy-classic/ShiftControl Classic.app/Contents/MacOS/ShiftControlClassic'
-otool -l "Build/legacy-x86_64/ShiftControl Legacy.app/Contents/MacOS/ShiftControlLegacy" | awk '
+exe="$native/Contents/MacOS/ShiftControlLegacy"
+lipo "$exe" -verify_arch "${archs[@]}"
+for arch in "${archs[@]}"; do
+    otool -arch "$arch" -l "$exe" | awk '
     $1 == "cmd" && $2 == "LC_UNIXTHREAD" { found = 1 }
     $1 == "cmd" && ($2 == "LC_MAIN" || $2 == "LC_DYLD_INFO_ONLY" || $2 == "LC_DYLD_CHAINED_FIXUPS") { modern = 1 }
     $1 == "version" && $2 == "10.5" { leopard = 1 }
     END { exit !(found && leopard && !modern) }
-' || { echo "Rebuild ShiftControl Legacy with ./Legacy/test.sh"; exit 1; }
+' || { echo "Rebuild the $arch slice of ShiftControl Legacy"; exit 1; }
+done
 ditto --noextattr --norsrc Build/ShiftControl.app "$work/$main/ShiftControl.app"
-ditto --noextattr --norsrc "Build/legacy-x86_64/ShiftControl Legacy.app" "$work/$legacy/ShiftControl Legacy.app"
+ditto --noextattr --norsrc "$native" "$work/$legacy/ShiftControl Legacy.app"
+if [[ "${#archs[@]}" == 2 ]]; then
+    cp Legacy/Runtime-notice.txt "$work/$legacy/"
+fi
 ditto --noextattr --norsrc "Build/legacy-classic/ShiftControl Classic.app" "$work/$classic/ShiftControl Classic.app"
 cp "Tests/Check Compatibility.command" "$work/$main/"
 cat > "$work/$main/Read Me.txt" <<'MAIN'
@@ -69,23 +90,25 @@ can monitor load and available sensors.
 For feedback, review the printed report and note what happened when you
 opened the app. Omit serial numbers, full system reports and passwords.
 MAIN
-cat > "$work/$legacy/Read Me.txt" <<'LEGACY'
-SHIFTCONTROL LEGACY  •  BUILD 4  •  64-BIT INTEL  •  MAC OS X 10.5 OR LATER
+cat > "$work/$legacy/Read Me.txt" <<LEGACY
+SHIFTCONTROL LEGACY  •  BUILD 5  •  $bits  •  MAC OS X 10.5 OR LATER
 
 Open ShiftControl Legacy.app. Click the CPU percentage in the menu bar
 to see power and available CPU readings, or to quit. This experimental
-monitor cannot change EPP or install services. No Xcode is required.
+monitor cannot change EPP or install services. No Python or Xcode is required.
 A proximity reading measures the area near the CPU. Missing counters or
-sensors appear as unavailable. Frequency needs a compatible IOReport source.
+sensors appear as unavailable. Frequency needs 64-bit mode and compatible
+IOReport counters. CPU load, power and temperature work independently.
 
 The app is locally signed and has no Apple notarization. It has been sampled
-on Ventura. Its deployment target is 10.5. Earlier OS versions and computers
-need real-world testing. To print a local sample in Terminal, run
+on 64-bit Ventura. Its deployment target is 10.5. Earlier OS versions and
+32-bit execution need real-world testing. Keep Mac security protections
+enabled. To print a local sample in Terminal, run
 
     "./ShiftControl Legacy.app/Contents/MacOS/ShiftControlLegacy" --sample
 LEGACY
 cat > "$work/$classic/Read Me.txt" <<'CLASSIC'
-SHIFTCONTROL CLASSIC  •  BUILD 4  •  EARLY INTEL MACS  •  MAC OS X 10.5 AND 10.6
+SHIFTCONTROL CLASSIC  •  BUILD 5  •  EARLY INTEL MACS  •  MAC OS X 10.5 AND 10.6
 
 Open ShiftControl Classic.app. Click the CPU percentage in the menu bar
 for processor details, temperature when available, power source and Quit.
@@ -120,7 +143,7 @@ if [[ "$dependencies" == *libIOReport* ]]; then
     echo "The CPU sensor library must be optional on launch." >&2
     exit 1
 fi
-codesign --verify --deep --strict "verified/$legacy/ShiftControl Legacy.app"
+codesign --verify --all-architectures --deep --strict "verified/$legacy/ShiftControl Legacy.app"
 test -x "verified/$main/Check Compatibility.command"
 test -x "verified/$classic/ShiftControl Classic.app/Contents/MacOS/ShiftControlClassic"
 shasum -a 256 ./*.zip > SHA256SUMS

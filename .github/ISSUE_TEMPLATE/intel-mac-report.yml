@@ -17,6 +17,8 @@ body:
         - ShiftControl 1.9 beta (build 14)
         - ShiftControl 1.9 beta (build 13)
         - ShiftControl 1.9 beta (build 12)
+        - Legacy build 5 (Intel 32-bit and 64-bit)
+        - Classic build 5 (system Python)
         - Legacy (Intel 64-bit)
         - Classic (Core Duo)
         - Built from source (include the commit below)

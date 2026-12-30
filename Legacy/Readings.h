@@ -109,7 +109,12 @@ static double cpuLoad(CPUHistory *history) {
 
 // AppleSMC's private Intel wire format. Only readKeyInfo (9) and readBytes (5).
 typedef struct { uint8_t bytes[80]; } SMCPacket;
-typedef struct { io_connect_t port; uint32_t sensors; unsigned polls; } Thermometer;
+typedef struct {
+    io_connect_t port;
+    uint32_t sensors;
+    unsigned polls, misses;
+    NSTimeInterval lastMiss;
+} Thermometer;
 static const char *const keys[] = {
     "TCXC", "TC0D", "TC0E",
     "TC0C", "TC0c", "TC1C", "TC1c", "TC2C", "TC2c", "TC3C", "TC3c",
@@ -140,9 +145,8 @@ static double celsius(const SMCPacket *data) {
 
 static void closeThermometer(Thermometer *state) {
     if (state->port) IOServiceClose(state->port);
-    state->port = 0;
-    state->sensors = 0;
-    state->polls = 0;
+    // Wake calls this even when a failed probe has already closed the port.
+    memset(state, 0, sizeof(*state));
 }
 
 typedef BOOL (*SensorReader)(io_connect_t, const char *, BOOL, SMCPacket *);
@@ -177,7 +181,7 @@ static NSString *sensorReading(Thermometer *state, SensorReader readSensor) {
     return [NSString stringWithFormat:@"%s   %.1f °C  (%s)", label, hottest, keys[best]];
 }
 
-static NSString *temperature(Thermometer *state) {
+static NSString *readTemperature(Thermometer *state) {
     if (!state->port) {
         CFMutableDictionaryRef matching = IOServiceMatching("AppleSMC");
         if (!matching) return nil;
@@ -189,7 +193,27 @@ static NSString *temperature(Thermometer *state) {
         if (rc != KERN_SUCCESS || !port) return nil;
         state->port = port;
     }
-    NSString *reading = sensorReading(state, smcRead);
-    if (!reading) closeThermometer(state);
-    return reading;
+    return sensorReading(state, smcRead);
+}
+
+// After three complete misses, retry once every 30 seconds. A backward
+// clock adjustment must never leave the probe waiting for the old time.
+static NSString *pollTemperature(Thermometer *state, NSTimeInterval now,
+                                 NSString *(*probe)(Thermometer *)) {
+    if (state->misses >= 3 && now >= state->lastMiss && now - state->lastMiss < 30) return nil;
+    NSString *reading = probe(state);
+    if (reading) {
+        state->misses = 0;
+        return reading;
+    }
+    // Losing only the cached keys warrants fresh discovery on the next tick.
+    unsigned misses = state->sensors ? 0 : (state->misses < 3 ? state->misses + 1 : 3);
+    closeThermometer(state);
+    state->misses = misses;
+    state->lastMiss = now;
+    return nil;
+}
+
+static NSString *temperature(Thermometer *state) {
+    return pollTemperature(state, [NSDate timeIntervalSinceReferenceDate], readTemperature);
 }

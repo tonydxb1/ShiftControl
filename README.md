@@ -20,6 +20,8 @@
 
 On eligible Macs where macOS overrides EPP, build 14 adds **Inspect workload table**. It shows the system override and the eight underlying values separately. Viewing the table requires administrator approval. All EPP changes stay paused while the override is active.
 
+The local [Legacy build 5](Legacy/README.md) includes an optional combined 32-bit and 64-bit Intel app for Mac OS X 10.5 or later. It monitors CPU load, power and available sensors without Python. Physical testing on a Core Duo is still needed. The public release contains the earlier 64-bit Legacy monitor and a separate Classic build.
+
 The [stable 1.8 release](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8) targets that exact i9 configuration.
 
 ![ShiftControl dashboard with an EPP dial, three editable presets, CPU load, frequency and temperature](docs/dashboard.png)
@@ -80,6 +82,6 @@ Use an Intel Mac with Xcode 15.2 and the beta source folder. The scripts use the
 ./package-beta.sh
 ```
 
-The app is written to `Build/ShiftControl.app`. The packaging script bundles the three existing builds with test instructions, extracts them to verify their contents and prints the output folder. Building and testing do not install background services. The tests use simulated CPU transactions and extract test fixtures from local system files into the ignored `Build/` directory.
+The app is written to `Build/ShiftControl.app`. The packaging script bundles the three existing builds with test instructions, extracts them to verify their contents and prints the output folder. The default Legacy package is 64-bit on Ventura. Follow the [combined Intel build instructions](Legacy/README.md#build-both-intel-architectures-on-ventura) to include i386 as well. Building and testing do not install background services. The tests use simulated CPU transactions and extract test fixtures from local system files into the ignored `Build/` directory.
 
 [App source](App/) · [Helpers](Helper/) · [Tests](Tests/) · [MIT license](LICENSE)

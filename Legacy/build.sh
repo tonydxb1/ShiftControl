@@ -12,6 +12,9 @@ case "$host" in
     *) target=10.5 ;;
 esac
 target=${MACOSX_DEPLOYMENT_TARGET:-$target}
+case "$target" in
+    10.[0-4]|10.[0-4].*) echo "The deployment target must be 10.5 or later." >&2; exit 1 ;;
+esac
 out="Build/legacy-$arch"
 app="$out/ShiftControl Legacy.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -33,10 +36,12 @@ compile() {
         -Wno-deprecated-declarations -framework Cocoa -framework IOKit "$@"
 }
 compile Legacy/Monitor.m -o "$app/Contents/MacOS/ShiftControlLegacy"
+lipo "$app/Contents/MacOS/ShiftControlLegacy" -verify_arch "$arch"
 if [ "$old_start" = yes ]; then
-    otool -l "$app/Contents/MacOS/ShiftControlLegacy" | awk '
+    otool -l "$app/Contents/MacOS/ShiftControlLegacy" | awk -v target="$target" '
         $1 == "cmd" && $2 == "LC_UNIXTHREAD" { found = 1 }
         $1 == "cmd" && ($2 == "LC_MAIN" || $2 == "LC_DYLD_CHAINED_FIXUPS") { modern = 1 }
+        $1 == "cmd" && $2 == "LC_DYLD_INFO_ONLY" && target ~ /^10\.5(\.|$)/ { modern = 1 }
         END { exit !(found && !modern) }
     ' || { echo "This linker did not produce a pre-10.8 executable. Try an older Xcode." >&2; exit 1; }
 fi

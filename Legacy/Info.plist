@@ -6,7 +6,7 @@
     <key>CFBundleExecutable</key><string>ShiftControlLegacy</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>CFBundleVersion</key><string>4</string>
+    <key>CFBundleVersion</key><string>5</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>MIN_OS</string>
     <key>LSUIElement</key><true/>

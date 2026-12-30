@@ -1,0 +1,20 @@
+ShiftControl Legacy uses Apple's unmodified Csu-88 startup code.
+
+crt.c
+Copyright (c) 1999-2008 Apple Inc. All rights reserved.
+start.s
+Copyright (c) 1999-2009 Apple Inc. All rights reserved.
+Portions Copyright (c) 1999 Apple Computer, Inc. All Rights Reserved.
+Apple Public Source License version 1.1
+https://spdx.org/licenses/APSL-1.1.html
+
+dyld_glue.s
+Copyright (c) 2006-2008 Apple Inc. All rights reserved.
+Apple Public Source License version 2.0
+https://spdx.org/licenses/APSL-2.0.html
+
+Apple's original files and notices are available at
+https://github.com/apple-oss-distributions/Csu/tree/Csu-88
+
+The Apple startup code is provided on an "AS IS" basis, without warranty.
+The ShiftControl source is separately distributed under the MIT license.

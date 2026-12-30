@@ -42,7 +42,9 @@ static BOOL counterName(NSString *name, int64_t *threadID, BOOL *actual) {
     int64_t number = 0;
     for (i = 0; i < [digits length]; i++) {
         int digit = [digits characterAtIndex:i] - '0';
-        if (digit < 0 || digit > 9 || number > (INT64_MAX-digit)/10) return NO;
+        // Constant cutoffs avoid the 64-bit division runtime on 32-bit Leopard.
+        if (digit < 0 || digit > 9 || number > INT64_MAX/10 ||
+            (number == INT64_MAX/10 && digit > INT64_MAX%10)) return NO;
         number = 10*number + digit;
     }
     *threadID = number;

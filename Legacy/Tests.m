@@ -50,6 +50,7 @@ static BOOL fakeSensor(io_connect_t port, const char *key, BOOL info, SMCPacket 
     assert(!port);
     memset(reply, 0, sizeof(*reply));
     if (info) metadataCount++;
+    if (sensorPass == 3) return NO;
     int value;
     if (sensorPass == 4 && !strcmp(key, "TC0E")) value = 66;
     else if (sensorPass <= 1 && !strcmp(key, "TC0C")) value = sensorPass ? 78 : 58;
@@ -78,6 +79,40 @@ static void checkSensorSelection(void) {
     sensorPass = 4;
     for (int i=1;i<15;i++) assert([sensorReading(&state, fakeSensor) hasPrefix:@"CPU proximity"]);
     assert([sensorReading(&state, fakeSensor) hasSuffix:@"(TC0E)"]);
+}
+
+static int temperatureProbes;
+static NSString *fakeTemperature(Thermometer *state) {
+    temperatureProbes++;
+    return sensorReading(state, fakeSensor);
+}
+
+static void checkTemperatureCooldown(void) {
+    Thermometer state = {0};
+    sensorPass = 3;
+    assert(!pollTemperature(&state, 1, fakeTemperature));
+    assert(!pollTemperature(&state, 3, fakeTemperature) && state.misses == 2);
+    sensorPass = 2; // Even a proximity-only reading ends the failure streak.
+    assert([pollTemperature(&state, 5, fakeTemperature) hasPrefix:@"CPU proximity"]);
+    assert(state.sensors && !state.misses);
+    sensorPass = 3;
+    assert(!pollTemperature(&state, 7, fakeTemperature)); // Cached sensor lost.
+    assert(!state.sensors && !state.misses);
+    assert(!pollTemperature(&state, 9, fakeTemperature));
+    assert(!pollTemperature(&state, 11, fakeTemperature));
+    assert(!pollTemperature(&state, 13, fakeTemperature) && temperatureProbes == 7);
+    assert(!pollTemperature(&state, 15, fakeTemperature));
+    assert(!pollTemperature(&state, 42, fakeTemperature) && temperatureProbes == 7);
+    assert(!pollTemperature(&state, 43, fakeTemperature) && temperatureProbes == 8);
+    assert(!pollTemperature(&state, 45, fakeTemperature) && temperatureProbes == 8);
+    closeThermometer(&state); // Wake with no open port cancels the cooldown.
+    assert(!state.misses && !state.lastMiss);
+    assert(!pollTemperature(&state, 46, fakeTemperature) && temperatureProbes == 9);
+    assert(!pollTemperature(&state, 48, fakeTemperature));
+    assert(!pollTemperature(&state, 50, fakeTemperature));
+    sensorPass = 4;
+    assert([pollTemperature(&state, 20, fakeTemperature) hasSuffix:@"(TC0E)"]); // Clock rollback.
+    assert(!state.misses && temperatureProbes == 12);
 }
 
 static void checkSource(void) {
@@ -237,6 +272,7 @@ int main(void) {
     checkLoad();
     checkSMC();
     checkSensorSelection();
+    checkTemperatureCooldown();
     checkSource();
     checkFrequency();
     checkDiscovery();

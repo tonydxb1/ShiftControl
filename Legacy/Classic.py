@@ -1,11 +1,10 @@
 #!/usr/bin/python -E
 """ShiftControl Classic for Apple's Python 2.5+ and PyObjC on Intel OS X."""
 import struct
-import subprocess
 import sys
 import time
-from ctypes import (CDLL, c_uint, c_void_p, c_size_t, create_string_buffer,
-                    byref)
+from ctypes import (CDLL, c_uint, c_void_p, c_size_t, c_long, c_ubyte,
+                    c_char_p, create_string_buffer, byref)
 
 system = CDLL('/usr/lib/libSystem.B.dylib')
 task = c_uint.in_dll(system, 'mach_task_self_')
@@ -22,13 +21,13 @@ def model(key):
     return buf.value.decode('ascii', 'replace').strip() or u'Unavailable'
 
 
-def snapshot():
+def snapshot(now=None):
     host = system.mach_host_self()
     # HOST_CPU_LOAD_INFO returns user, system, idle, nice.
     ticks, count = (c_uint * 4)(), c_uint(4)
     try:
         if not system.host_statistics(host, 3, ticks, byref(count)) and count.value == 4:
-            return time.time(), list(ticks)
+            return (time.time() if now is None else now), list(ticks)
     finally:
         system.mach_port_deallocate(task, host)
     return None
@@ -44,18 +43,111 @@ def load(previous, current):
     return (total - difference[2]) * 100.0 / total
 
 
+def function(library, name, result, *arguments):
+    # ctypes otherwise assumes a C int as the return type, truncating LP64
+    # pointers. CFIndex is a signed long on both Intel ABIs.
+    method = getattr(library, name)
+    method.restype = result
+    method.argtypes = list(arguments)
+    return method
+
+
+class PowerSources(object):
+    def __init__(self):
+        cf = CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+        self.copy = function(io, 'IOPSCopyPowerSourcesInfo', c_void_p)
+        self.release = function(cf, 'CFRelease', None, c_void_p)
+        self.convert = function(cf, 'CFStringGetCString', c_ubyte,
+                                c_void_p, c_void_p, c_long, c_uint)
+        if hasattr(io, 'IOPSGetProvidingPowerSourceType'):
+            self.providing = function(io, 'IOPSGetProvidingPowerSourceType', c_void_p, c_void_p)
+        else:
+            # Older IOKit versions expose the individual source dictionaries.
+            self.providing = None
+            self.sources = function(io, 'IOPSCopyPowerSourcesList', c_void_p, c_void_p)
+            self.describe = function(io, 'IOPSGetPowerSourceDescription', c_void_p, c_void_p, c_void_p)
+            self.count = function(cf, 'CFArrayGetCount', c_long, c_void_p)
+            self.entry = function(cf, 'CFArrayGetValueAtIndex', c_void_p, c_void_p, c_long)
+            self.make_key = function(cf, 'CFStringCreateWithCString', c_void_p,
+                                     c_void_p, c_char_p, c_uint)
+            self.get = function(cf, 'CFDictionaryGetValue', c_void_p, c_void_p, c_void_p)
+            self.type_id = function(cf, 'CFGetTypeID', c_size_t, c_void_p)
+            self.string_id = function(cf, 'CFStringGetTypeID', c_size_t)
+            self.boolean_id = function(cf, 'CFBooleanGetTypeID', c_size_t)
+            self.boolean = function(cf, 'CFBooleanGetValue', c_ubyte, c_void_p)
+
+    def text(self, value):
+        buf = create_string_buffer(64)
+        if value and self.convert(value, buf, len(buf), 0x0600):  # kCFStringEncodingASCII
+            return buf.value.decode('ascii', 'replace')
+        return None
+
+    def field(self, desc, name):
+        key = self.make_key(None, name.encode('ascii'), 0x0600)
+        if not key:
+            return False
+        try:
+            value = self.get(desc, key)
+            if not value:
+                return None
+            if self.type_id(value) == self.string_id():
+                return self.text(value) or False
+            if self.type_id(value) == self.boolean_id():
+                return bool(self.boolean(value))
+            return False
+        finally:
+            self.release(key)
+
+    def internal(self, info):
+        sources = self.sources(info)
+        if not sources:
+            return None
+        try:
+            for index in range(self.count(sources)):
+                source = self.entry(sources, index)
+                desc = source and self.describe(info, source)
+                if not desc:
+                    continue
+                kind = self.field(desc, 'Type')
+                if kind is None:
+                    if self.field(desc, 'Transport Type') != u'Internal':
+                        continue
+                elif kind != u'InternalBattery':
+                    continue
+                present = self.field(desc, 'Is Present')
+                if present is not None and present is not True:
+                    continue
+                state = self.field(desc, 'Power Source State')
+                if state in (u'Battery Power', u'AC Power'):
+                    return state
+        finally:
+            self.release(sources)
+
+    def read(self):
+        info = self.copy()
+        if not info:
+            return None
+        try:
+            if self.providing is not None:
+                return self.text(self.providing(info))
+            return self.internal(info)
+        finally:
+            self.release(info)
+
+
+# Never start a subprocess or wait for a child on the AppKit timer.
+try:
+    power_sources = PowerSources()
+except (AttributeError, OSError):
+    power_sources = None
+
+
 def power():
-    try:
-        proc = subprocess.Popen(['/usr/bin/pmset', '-g', 'batt'], stdout=subprocess.PIPE)
-        text = proc.communicate()[0].decode('ascii', 'replace')
-        if proc.returncode == 0:
-            first = text.split('\n')[0]
-            if 'Battery Power' in first:
-                return u'Battery'
-            if 'AC Power' in first:
-                return u'Power adapter'
-    except (OSError, IOError):  # Distinct exceptions on Python 2.
-        pass
+    source = power_sources and power_sources.read()
+    if source == u'Battery Power':
+        return u'Battery'
+    if source == u'AC Power':
+        return u'Power adapter'
     return u'Power source unavailable'
 
 
@@ -76,46 +168,48 @@ def packet(port, key, info):
 sensors = [('TCXC', u'CPU'), ('TC0D', u'CPU die'), ('TC0E', u'CPU')]
 sensors += [('TC%d%s' % (i, suffix), u'CPU core') for i in range(9) for suffix in ('C', 'c')]
 sensors.append(('TC0P', u'CPU proximity'))
+no_temperature = u'Temperature unavailable'
 
 
 def temperature(cache=None):
-    missing = u'Temperature unavailable'
     if not hasattr(io, 'IOConnectCallStructMethod'):
-        return missing
+        return no_temperature
     matching = io.IOServiceMatching('AppleSMC'.encode('ascii'))
     if not matching:
-        return missing
+        return no_temperature
     service = io.IOServiceGetMatchingService(0, matching)
     if not service:
-        return missing
+        return no_temperature
     port = c_uint()
     try:
         if io.IOServiceOpen(service, task, 0, byref(port)) or not port.value:
-            return missing
+            return no_temperature
     finally:
         io.IOObjectRelease(service)
     try:
-        found = []
+        supported = []
         hottest = 0
-        result = missing
+        result = no_temperature
         for key, label in cache or sensors:
-            if key == 'TC0P' and found:
+            if key == 'TC0P' and hottest:
                 break
             info = packet(port, key, True)
             if not info or info[28:36] != struct.pack('<I4s', 2, '87ps'.encode('ascii')):
                 continue
+            # A package or core that is temporarily unreadable can recover
+            # while other cores keep returning temperatures.
+            supported.append((key, label))
             data = packet(port, key, False)
             if data:
                 degrees = struct.unpack('>h', data[48:50])[0] / 256.0
                 if 1 <= degrees <= 115:
-                    found.append((key, label))
                     if degrees > hottest:
                         hottest = degrees
                         result = u'%s   %.1f \u00b0C  (%s)' % (label, degrees, key)
                     if label != u'CPU core':
                         break
-        if cache is not None and (not cache or not found):
-            cache[:] = found
+        if cache is not None and (not cache or not hottest):
+            cache[:] = supported if hottest else []
         return result
     finally:
         io.IOServiceClose(port)
@@ -139,19 +233,36 @@ def run():
 
     class ClassicController(NSObject):
         @objc.IBAction
+        def didWake_(self, notification):
+            # Even a short sleep invalidates the interval and probe cooldown.
+            self.last_tick = None
+
+        @objc.IBAction
         def refresh_(self, timer):
-            current = snapshot()
-            # The next timer can fire long after sleep. Recheck the adapter
-            # immediately, even when the previous CPU snapshot had failed.
-            if current and (not self.previous or not 0 < current[0] - self.previous[0] <= 10):
+            now = time.time()
+            current = snapshot(now)
+            # Wake can coincide with a failed host_statistics call. Power
+            # source and SMC discovery must not depend on a valid CPU sample.
+            if self.last_tick is None or not 0 < now - self.last_tick <= 10:
                 self.poll = 0
-                self.sensors = []
+                self.previous = None
+                self.sensor_failures = 0
+                self.retry_sensor_at = now
+            self.last_tick = now
             value = load(self.previous, current)
             self.previous = current
             self.item.setTitle_(u'CPU ...' if value is None else u'CPU %.0f%%' % value)
             if self.poll % 15 == 0:
                 self.sensors = []
-            self.sensor.setTitle_(temperature(self.sensors))
+            if now >= self.retry_sensor_at:
+                reading = temperature(self.sensors)
+                self.sensor.setTitle_(reading)
+                if reading == no_temperature:
+                    self.sensor_failures += 1
+                    if self.sensor_failures >= 3:
+                        self.retry_sensor_at = now + 30
+                else:
+                    self.sensor_failures = 0
             if self.poll % 10 == 0:
                 self.source.setTitle_(power())
             self.poll += 1
@@ -177,10 +288,15 @@ def run():
     controller.source = label(u'Power source')
     menu.addItemWithTitle_action_keyEquivalent_(u'Quit ShiftControl Classic', 'terminate:', u'q').setTarget_(app)
     controller.item.setMenu_(menu)
-    controller.previous = None
-    controller.poll = 0
-    controller.sensors = []
+    controller.last_tick = None
     controller.refresh_(None)
+    try:
+        from AppKit import NSWorkspace, NSWorkspaceDidWakeNotification
+    except ImportError:
+        pass  # The timer still resets on a gap or backward clock jump.
+    else:
+        center = NSWorkspace.sharedWorkspace().notificationCenter()
+        center.addObserver_selector_name_object_(controller, 'didWake:', NSWorkspaceDidWakeNotification, None)
     timer = NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
         2.0, controller, 'refresh:', None, True)
     NSRunLoop.mainRunLoop().addTimer_forMode_(timer, NSRunLoopCommonModes)
