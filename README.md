@@ -22,6 +22,8 @@
 
 [How to test and report your results](docs/release-1.9-beta.md) · [Model compatibility](docs/compatibility.md) · [Older Intel monitors](Legacy/README.md)
 
+**Development build 17** adds [Disable Turbo Boost](docs/guide.md#disable-turbo-boost) to the dashboard and menu bar on eligible Intel MacBook Pros. Build 16 remains the public download above.
+
 **Build 16** retries the initial read if macOS is still loading its CPU policy at startup. It clears stale EPP confirmations after wake, preserves manual overrides and checks workload scales on MacBookPro15,4 and 16,3 before allowing a change. When macOS overrides EPP, writes pause and eligible Macs can use **Inspect workload table** to view the underlying settings.
 
 **Legacy 6** checks recovering CPU temperature sensors on the next sample and shows the CPU speed limit when macOS reports one. Legacy and Classic are read-only monitors. Physical testing on a Core Duo is still needed.

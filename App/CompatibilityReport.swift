@@ -14,6 +14,11 @@ enum CompatibilityReport {
         print("SpeedStep     \(SystemInfo.step ? "CPU reports EST" : "unavailable")")
         print("Low Power     \(SystemInfo.lowPowerSupported ? "supported" : "unavailable")")
         let support=SystemInfo.support
+        switch TurboStatus.current() {
+        case .available(let base,let peak,let disabled):
+            print("Turbo Boost   \(disabled ? "Base cap active" : "Cap available") • \(base) MHz base, \(peak) MHz normal ceiling")
+        case .unavailable(let reason): print("Turbo Boost   \(reason)")
+        }
         if support.supported {
             print("Speed Shift   Candidate • live table unverified")
             print("              Read EPP in the app to verify the live macOS table.")

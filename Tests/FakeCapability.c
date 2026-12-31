@@ -5,6 +5,9 @@
 
 bool shiftIntelNotebook(void) { return true; }
 bool shiftPowerSupported(void) { return true; }
+const char *shiftTurboStatus(int *base,int *peak,int *disabled) {
+    *base=2300; *peak=4800; *disabled=0; return NULL;
+}
 bool shiftCanInspectOverride(int expected) { return expected==120; }
 const char *shiftEPPStatus(int *epp,int *overrideEPP) { *epp=128; *overrideEPP=0; return NULL; }
 void shiftDescribeAppleProfiles(char *out,size_t size) {

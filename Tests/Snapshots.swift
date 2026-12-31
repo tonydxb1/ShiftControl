@@ -53,6 +53,7 @@ func runSnapshots(window:NSWindow,model:Dashboard) {
         return
     }
     if CommandLine.arguments.contains("--layout-only") {
+        model.previewTurbo(false)
         DispatchQueue.main.asyncAfter(deadline:.now()+3.4) {
             model.startup = .off
             model.setStartup(true)
@@ -68,12 +69,17 @@ func runSnapshots(window:NSWindow,model:Dashboard) {
             precondition(model.startup.record == saved && !model.unchanged)
             model.select(185)
             model.setStartup(false)
+            model.previewTurbo(true)
             precondition(model.previewStartupRequest == false && model.startup.record == saved)
             DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
                 capture("startup-on")
-                print("Passed intercepted startup switch on/off requests.")
-                fflush(stdout)
-                exit(0)
+                model.previewTurbo(nil)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                    capture("turbo-unavailable")
+                    print("Passed intercepted startup switch on/off requests and Turbo Boost layouts.")
+                    fflush(stdout)
+                    exit(0)
+                }
             }
         }
         return
@@ -144,10 +150,18 @@ private func exerciseControls(window:NSWindow,model:Dashboard) {
         {click(750,656)},
         {click(346,532)},
         {click(594,656)},
-        {if model.previewActions != [["apply","255"],["reapply","255"],["read"],["restore"]] {print("FAIL action routing");failed+=1}
+        {if model.previewActions != [["apply","255"],["reapply","255"],["read"],["restore"]] {print("FAIL action routing",model.previewActions,"active",NSApp.isActive,window.isKeyWindow);failed+=1}
          else {print("Passed Apply, Reapply, Read and Apple defaults routing")}
          click(225,596)},
         {if model.previewPowerRequest != !model.lowPower { print("FAIL toggle request");failed+=1 } else { print("Passed power switch") }
+         model.previewTurbo(false)},
+        {click(792,596)},
+        {if model.previewTurboRequest != true || model.turboDisabled != false {print("FAIL disable Turbo Boost request");failed+=1}
+         else {print("Passed Disable Turbo Boost switch")}
+         model.previewTurbo(true)},
+        {click(792,596)},
+        {if model.previewTurboRequest != false || model.turboDisabled != true {print("FAIL restore Turbo Boost request");failed+=1}
+         else {print("Passed Restore Turbo Boost switch")}
          if model.history.samples.compactMap({$0.frequency}).count < 4 || model.history.samples.compactMap({$0.temperature}).count < 4 { print("FAIL sensors");failed+=1 }
          print("UI failures:",failed);fflush(stdout);exit(failed==0 ? 0:1)}
     ]

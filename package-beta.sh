@@ -5,7 +5,7 @@ export LC_ALL=C
 cd "$(dirname "$0")"
 mkdir -p Build
 work="$(mktemp -d Build/IntelBeta.XXXXXXXX)"
-main=ShiftControl-1.9-beta-16-Intel
+main=ShiftControl-1.9-beta-17-Intel
 legacy=ShiftControl-Legacy-6-Intel64
 native="Build/legacy-x86_64/ShiftControl Legacy.app"
 bits="64-bit Intel"
@@ -28,7 +28,7 @@ for name in "$main" "$legacy" "$classic"; do
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/ShiftControl.app/Contents/Info.plist)" = "1.9"
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$native/Contents/Info.plist")" = "10.5"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "16"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/ShiftControl.app/Contents/Info.plist)" = "17"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$native/Contents/Info.plist")" = 6
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' 'Build/legacy-classic/ShiftControl Classic.app/Contents/Info.plist')" = 5
 cmp Legacy/Classic.py 'Build/legacy-classic/ShiftControl Classic.app/Contents/MacOS/ShiftControlClassic'
@@ -55,7 +55,7 @@ fi
 ditto --noextattr --norsrc "Build/legacy-classic/ShiftControl Classic.app" "$work/$classic/ShiftControl Classic.app"
 cp "Tests/Check Compatibility.command" "$work/$main/"
 cat > "$work/$main/Read Me.txt" <<'MAIN'
-SHIFTCONTROL 1.9 BETA  •  BUILD 16  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
+SHIFTCONTROL 1.9 BETA  •  BUILD 17  •  INTEL MACBOOK PRO  •  macOS 11 OR LATER
 
 First, open Check Compatibility.command beside the app. It prints a local
 report without an administrator prompt. Nothing is changed or uploaded.
@@ -68,6 +68,12 @@ override of 0 means macOS reports no override. A value from 1 to 255
 pauses EPP changes and appears in the menu and dashboard. On wake,
 a previous EPP reading clears until the app or Auto Switch verifies it.
 No background service is required to see live sensors.
+
+Disable Turbo Boost is available from the dashboard and menu bar on
+eligible Macs. Turn it on to cap the CPU at its base frequency on both
+battery and AC. Turn it off to restore the normal limit. Changes require
+administrator approval. A restart clears the cap. EPP and Low Power Mode
+stay independent. Hover over the control if it is unavailable.
 
 If macOS is overriding EPP and the dashboard offers Inspect workload table,
 you can view the eight underlying values with administrator approval. This
@@ -88,8 +94,9 @@ services. No change is necessary to report compatibility.
 
 The earlier build 12 passed a live write and restore on one hardware
 configuration, an i9-9880H MacBookPro16,1 on Ventura 13.7.8 build 22H730.
-Build 16 writes have been simulated. Older CPUs without hardware EPP
-can monitor load and available sensors.
+Build 17 EPP writes have been simulated. Its Turbo Boost cap and restore
+were tested on that i9. Older CPUs without hardware EPP can monitor load
+and available sensors.
 
 The new boot helper allows time for the CPU service to finish loading.
 Opening this app does not replace an installed helper. A successful

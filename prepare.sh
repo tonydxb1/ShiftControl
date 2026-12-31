@@ -19,7 +19,7 @@ xcrun clang "${flags[@]}" -DSHIFT_SWITCH_ONLY Helper/Control.c -framework IOKit 
     /usr/bin/xxd -i < Build/ShiftSwitch
     echo '};'
 } > Build/SwitchImage.h
-xcrun clang "${flags[@]}" -DSHIFT_SWITCH -IBuild Helper/Control.c Helper/Power.c -framework IOKit -framework CoreFoundation -o Build/ShiftHelper
+xcrun clang "${flags[@]}" -DSHIFT_SWITCH -IBuild Helper/Control.c Helper/Power.c Helper/Turbo.c -framework IOKit -framework CoreFoundation -o Build/ShiftHelper
 /usr/bin/codesign -fs - -o runtime Build/ShiftHelper
 digest="$(/usr/bin/openssl dgst -sha256 -r Build/ShiftHelper | cut -d' ' -f1)"
 {

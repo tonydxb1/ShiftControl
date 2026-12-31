@@ -326,6 +326,9 @@ int main(int argc,char **argv) {
 }
 #else
 int runPower(const char *sourceArg,const char *op);
+#ifdef SHIFT_SWITCH
+int runTurbo(bool disable);
+#endif
 int main(int argc,char **argv) {
     bool installing=false;
     if (argc==2 && !strcmp(argv[1],"inspect-table")) return inspectOverrideTable();
@@ -341,6 +344,8 @@ int main(int argc,char **argv) {
         return 0;
     }
 #ifdef SHIFT_SWITCH
+    if (argc==2 && !strcmp(argv[1],"turbo-disable")) return runTurbo(true);
+    if (argc==2 && !strcmp(argv[1],"turbo-restore")) return runTurbo(false);
     if (argc==2 && !strcmp(argv[1],"switch-upgrade")) {
         if (geteuid()!=0) return fail("Administrator approval is required.");
         const char *reason=compatible();

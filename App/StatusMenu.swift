@@ -84,6 +84,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var presets=[PresetKind:NSMenuItem]()
     private var eppRows=[NSMenuItem]()
     private var lowPower:NSMenuItem!
+    private var turbo:NSMenuItem!
     private var read:NSMenuItem?
     private var repair:NSMenuItem?
     private var edit:NSMenuItem?
@@ -126,6 +127,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(divider)
         eppRows.append(divider)
         lowPower=command("Low Power Mode","leaf",#selector(togglePower))
+        turbo=command("Disable Turbo Boost","bolt.slash",#selector(toggleTurbo))
         read=command("Read EPP…","arrow.clockwise",#selector(readEPP))
         read?.toolTip="Check the active macOS policy against the stock profile and read EPP."
         repair=command("Repair Auto Switch…","wrench.and.screwdriver",#selector(repairSwitch))
@@ -173,6 +175,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         lowPower.state=model.access.lowPowerSupported && model.lowPower ? .on : .off
         lowPower.isEnabled=available && model.canChangePower
         lowPower.toolTip=model.powerSummary
+        turbo.title=model.turboDisabled == nil ? "Disable Turbo Boost (unavailable)" : "Disable Turbo Boost"
+        turbo.state=model.turboDisabled == true ? .on : .off
+        turbo.isEnabled=available && model.canChangeTurbo
+        turbo.toolTip=model.turboSummary
         read?.isEnabled=supported
         let canRepair=model.automaticIssue != nil && model.automation.rules != nil
         repair?.isHidden = !visible || !canRepair
@@ -200,6 +206,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func togglePower() {
         guard available,let source=model.supply,Supply.active()==source else {return}
         model.setPower(!model.lowPower)
+    }
+    @objc private func toggleTurbo() {
+        guard available,model.canChangeTurbo,let disabled=model.turboDisabled,
+              disabled == (turbo.state == .on) else {return}
+        model.setTurboDisabled(!disabled)
     }
     @objc private func repairSwitch() {
         if available && model.automaticIssue != nil { model.repairSwitch() }

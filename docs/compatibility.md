@@ -10,6 +10,8 @@
 
 The current downloads are **1.9 (16)**, **Legacy 6** and **Classic 5**.
 
+**Development build 17** adds the [Disable Turbo Boost switch](guide.md#disable-turbo-boost). Its availability is checked independently of EPP. On the i9-9880H MacBookPro16,1 with Ventura 13.7.8 (22H730), a short single-threaded workload exceeded 4 GHz before and after the test. Nine consecutive half-second samples settled at 2.304 GHz with the 2300 MHz cap. The helper restored the 4800 MHz maximum, preserved the 800 MHz minimum and left the EPP profile revision and Low Power Mode unchanged. Other processors and macOS builds still need hardware testing.
+
 Select the build you tried in the report form and include its number in the title. Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
 
 | Mac and system | Choose this build | What to expect |

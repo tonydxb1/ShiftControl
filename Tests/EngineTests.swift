@@ -100,7 +100,19 @@ import Foundation
         precondition(!accepts(101,after:100,mode:nil) && !accepts(101,after:100,pcps:1))
         precondition(!accepts(101,after:100,overrideValue:120) && !accepts(101,after:100,overrideValue:nil))
         print("Passed runtime control recovery, board defaults, wake timestamps, startup UUID and revision validation.")
+        let normal=TurboStatus.current()
+        let capped=TurboStatus.available(base:2300,peak:4800,disabled:true)
+        precondition(normal.disabled==false && capped.disabled==true && TurboStatus.unavailable("Unknown").disabled==nil)
+        precondition(normal.accepts("TURBO capped 2300 800\n",disabling:true))
+        precondition(capped.accepts("TURBO normal 4800 800",disabling:false))
+        for bad in ["","TURBO capped 2300","TURBO normal 2300 800","TURBO capped 4800 800",
+                    "TURBO capped 2300 2300","TURBO capped 2300 0","TURBO capped 2300 -1",
+                    "TURBO capped 2300 0800","TURBO capped 2300 899","TURBO capped 2300 800\nerror"] {
+            precondition(!normal.accepts(bad,disabling:true))
+        }
         #if TEST_TRANSPORT
+        try Admin.setTurboDisabled(true,from:normal)
+        try Admin.setTurboDisabled(false,from:capped)
         // Linked with an unprivileged script and a fake executable. No device I/O.
         precondition((try? Admin.inspectTable())==nil)
         SystemInfo.publish(masked)

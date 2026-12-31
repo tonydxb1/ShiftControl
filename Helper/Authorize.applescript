@@ -17,6 +17,10 @@ on run argv
         set promptText to "Install ShiftControl’s one-time boot job for this Mac? It will restore the last verified EPP profile at each restart without opening the app."
     else if operation is "startup-off" then
         set promptText to "Remove ShiftControl’s startup job and saved boot profile? Your current CPU setting will stay unchanged."
+    else if operation is "turbo-disable" then
+        set promptText to "Disable Turbo Boost by capping CPU speed at the base frequency? This applies to battery and AC until you turn the switch off or restart. EPP and Low Power Mode stay unchanged."
+    else if operation is "turbo-restore" then
+        set promptText to "Allow Turbo Boost again by restoring the normal CPU speed limit? macOS will continue to manage speed and temperature."
     else if operation is "power" then
         set supply to item 4 of argv
         set setting to item 5 of argv

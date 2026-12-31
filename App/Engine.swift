@@ -26,6 +26,45 @@ enum Supply:String {
     static func active() -> Supply? { batterySnapshot()?.supply }
 }
 
+enum TurboStatus:Equatable {
+    case unavailable(String)
+    case available(base:Int, peak:Int, disabled:Bool)
+
+    static func current() -> Self {
+        var base:Int32=0, peak:Int32=0, flag:Int32 = -1
+        if let message=shiftTurboStatus(&base,&peak,&flag) {
+            return .unavailable(String(cString:message))
+        }
+        guard base>=800,peak>base,peak<=6000,base%100==0,peak%100==0,flag==0 || flag==1 else {
+            return .unavailable("Cannot verify the current CPU limit.")
+        }
+        return .available(base:Int(base),peak:Int(peak),disabled:flag==1)
+    }
+    var disabled:Bool? {
+        if case .available(_,_,let disabled)=self { return disabled }
+        return nil
+    }
+    var summary:String {
+        switch self {
+        case .unavailable(let reason): return reason
+        case .available(let base,let peak,let disabled):
+            let speed=String(format:"%.2f GHz",Double(base)/1000)
+            let normal=String(format:"%.2f GHz",Double(peak)/1000)
+            return (disabled ? "Capped at \(speed). Turn off to restore the \(normal) ceiling." :
+                        "Limit CPU speed to its \(speed) base frequency.") +
+                " Applies to battery and AC until turned off or reset by macOS. EPP and Low Power Mode stay unchanged."
+        }
+    }
+    func accepts(_ response:String, disabling:Bool) -> Bool {
+        guard case .available(let base,let peak,let wasDisabled)=self, disabling != wasDisabled else {return false}
+        let fields=response.trimmingCharacters(in:.newlines).components(separatedBy:" ")
+        guard fields.count==4,fields[0]=="TURBO",fields[1]==(disabling ? "capped" : "normal"),
+              fields[2]==String(disabling ? base : peak),let minimum=Int(fields[3]),
+              fields[3]==String(minimum),minimum>0,minimum<base,minimum%100==0 else {return false}
+        return true
+    }
+}
+
 // A CPU service that is still starting at login, suspended on wake or under
 // a temporary system override must not disable the dashboard for the session.
 struct ControlSupport: Equatable {
@@ -315,6 +354,15 @@ enum Admin {
             throw ControlError.failed("Removing the startup helper could not be verified.")
         }
         return nil
+    }
+    static func setTurboDisabled(_ disabled:Bool, from current:TurboStatus) throws {
+        guard let before=current.disabled,before != disabled else {
+            throw ControlError.failed("Check the current Turbo Boost limit before changing it.")
+        }
+        let reply=try invoke([disabled ? "turbo-disable" : "turbo-restore"])
+        guard current.accepts(reply,disabling:disabled) else {
+            throw ControlError.failed("No confirmation of the CPU limit. Check the Turbo Boost switch again.")
+        }
     }
     static func setPower(_ enabled:Bool, for source:Supply) throws {
         guard SystemInfo.lowPowerSupported else { throw ControlError.failed("Low Power Mode is unavailable on this Mac.") }

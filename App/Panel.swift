@@ -65,7 +65,7 @@ struct Monitoring:View {
                     .help("Thermal pressure reported by macOS.")
                 Spacer()
                 if let cap=model.cap {
-                    Text(model.lowPower ? "Low power limit" : "CPU limit").foregroundColor(Paint.muted)
+                    Text(model.lowPower && model.turboDisabled != true ? "Low power limit" : "CPU limit").foregroundColor(Paint.muted)
                     Text(String(format:"%.1f GHz", Double(cap)/10)).fontWeight(.medium)
                         .help("The configured upper CPU ratio reported by macOS. Actual clock speed varies.")
                 }
@@ -120,7 +120,7 @@ private struct PowerControls:View {
                     Text("Unavailable").font(.system(size:12)).foregroundColor(Paint.muted)
                 }
             }.help(model.powerSummary).frame(width:207)
-            Rectangle().fill(Paint.line).frame(width:1,height:20).padding(.horizontal,29)
+            Rectangle().fill(Paint.line).frame(width:1,height:20).padding(.horizontal,27)
             HStack(spacing:6) {
                 Image(systemName:"power").foregroundColor(model.startup.exists ? Paint.mint : Paint.muted)
                 Text("Restore EPP at boot").lineLimit(1).minimumScaleFactor(0.9)
@@ -134,15 +134,23 @@ private struct PowerControls:View {
                 } else {
                     Text("Unavailable").font(.system(size:12)).foregroundColor(Paint.muted)
                 }
-            }.help(model.startupSummary).frame(width:232)
-            Rectangle().fill(Paint.line).frame(width:1,height:20).padding(.horizontal,29)
-            HStack(spacing:8) {
-                Image(systemName:"speedometer").foregroundColor(Paint.muted)
-                Text("SpeedStep")
-                Spacer()
-                Image(systemName:SystemInfo.step ? "checkmark.circle" : "minus.circle").foregroundColor(SystemInfo.step ? Paint.mint : Paint.muted)
-                Text(SystemInfo.step ? "Supported" : "Unavailable").foregroundColor(Paint.muted)
-            }.help("Enhanced Intel SpeedStep is a separate legacy feature. macOS controls frequency selection.")
+            }.help(model.startupSummary).frame(width:228)
+            Rectangle().fill(Paint.line).frame(width:1,height:20).padding(.horizontal,27)
+            HStack(spacing:6) {
+                Image(systemName:"bolt.slash").foregroundColor(model.turboDisabled == true ? Paint.mint : Paint.muted)
+                Text("Disable Turbo Boost").lineLimit(1).minimumScaleFactor(0.9)
+                Spacer(minLength:0)
+                if let disabled=model.turboDisabled {
+                    Toggle("Disable Turbo Boost",isOn:Binding(get:{disabled},set:model.setTurboDisabled))
+                        .labelsHidden()
+                        .disabled(!model.canChangeTurbo)
+                        .accessibilityLabel("Disable Turbo Boost")
+                        .accessibilityHint(model.turboSummary)
+                } else {
+                    Text("Unavailable").font(.system(size:12)).foregroundColor(Paint.muted)
+                        .accessibilityHint(model.turboSummary)
+                }
+            }.help(model.turboSummary)
         }.font(.system(size:13,weight:.medium)).controlSize(.small).toggleStyle(SwitchToggleStyle())
             .padding(.horizontal,34).frame(height:56)
     }
@@ -171,6 +179,9 @@ struct HelpPanel: View {
             Text("Frequency averages active CPU time across reporting threads. CPU proximity measures near the processor and can be cooler than the die. Missing readings leave gaps. The CPU limit is a separate ceiling.")
             if model.access.lowPowerSupported {
                 Text("Low Power Mode changes only the current power profile and persists across restarts.")
+            }
+            if model.turboDisabled != nil {
+                Text("Disable Turbo Boost caps speed at the CPU’s base frequency on both power sources. Turn it off to allow boosting again. A restart clears the cap.")
             }
             HStack {
                 Text("Manual changes require administrator approval.").font(.caption).foregroundColor(Paint.muted)
@@ -307,8 +318,18 @@ struct Panel: View {
                 .foregroundColor(Paint.mint).frame(width:42,height:42).instrument(radius:12)
             VStack(alignment:.leading,spacing:4) {
                 Text(SystemInfo.title).font(.system(size:17,weight:.semibold)).lineLimit(1)
-                Text(SystemInfo.details).font(.system(size:12)).foregroundColor(Paint.muted)
-                    .lineLimit(1).minimumScaleFactor(0.82)
+                HStack(spacing:10) {
+                    Text(SystemInfo.details).lineLimit(1).minimumScaleFactor(0.82)
+                    Text("·").accessibilityHidden(true)
+                    HStack(spacing:4) {
+                        Text("SpeedStep")
+                        Image(systemName:SystemInfo.step ? "checkmark.circle" : "minus.circle")
+                            .foregroundColor(SystemInfo.step ? Paint.mint : Paint.muted)
+                    }.fixedSize().accessibilityElement(children:.ignore)
+                        .accessibilityLabel("Intel SpeedStep")
+                        .accessibilityValue(SystemInfo.step ? "Supported" : "Unavailable")
+                        .help(SystemInfo.step ? "This CPU supports Intel SpeedStep. macOS manages frequency selection." : "This CPU does not report Intel SpeedStep support.")
+                }.font(.system(size:12)).foregroundColor(Paint.muted)
             }
             Spacer()
             if model.access.supported,let rules=model.automation.rules,let source=model.supply {
@@ -369,7 +390,7 @@ struct Panel: View {
                 Label("Apple defaults",systemImage:"arrow.counterclockwise").font(.system(size:13,weight:.medium))
                     .frame(width:144,height:36).contentShape(Rectangle())
             }.buttonStyle(InsetButton(radius:18))
-                .help("Restore this Mac’s factory EPP settings. Low Power Mode stays unchanged.")
+                .help("Restore this Mac’s factory EPP settings. Turbo Boost and Low Power Mode stay unchanged.")
             Button {
                 NSApp.keyWindow?.makeFirstResponder(nil)
                 if let n=model.number {model.applyManually(n)}

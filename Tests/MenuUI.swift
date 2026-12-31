@@ -89,6 +89,10 @@ func exerciseMenu(delegate:Delegate) {
             command("Low Power Mode")
             expect(model.previewActions==[["reapply","128"],["apply","185"],["read"]],"menu applies the requested value and reads EPP")
             expect(model.previewPowerRequest == !model.lowPower,"menu routes Low Power Mode")
+            model.previewTurbo(false)
+            refresh()
+            command("Disable Turbo Boost")
+            expect(model.previewTurboRequest==true && model.turboDisabled==false,"menu requests Turbo Boost suppression without assuming success")
             expect(!window.isVisible && !model.monitoring,"quick actions stay in the menu bar")
             command("Open ShiftControl")
         }),
@@ -152,7 +156,30 @@ func exerciseCompatibility(delegate:Delegate) {
         controller.menuDidClose(menu)
     }
     model.edit("73")
+    // Turbo availability is independent of EPP and Low Power Mode. Only a
+    // confirmed state may change the checkmark, even when the window is closed.
+    model.previewTurbo(nil)
     expectRows(absent)
+    let turbo=menu.item(withTitle:"Disable Turbo Boost (unavailable)")!
+    precondition(!turbo.isEnabled && !turbo.isHidden && turbo.toolTip==model.turboSummary)
+    model.previewTurbo(false)
+    expectRows(absent)
+    precondition(turbo.title=="Disable Turbo Boost" && turbo.isEnabled && turbo.state == .off)
+    menu.performActionForItem(at:menu.index(of:turbo))
+    precondition(model.previewTurboRequest==true && model.turboDisabled==false && turbo.state == .off)
+    model.previewTurbo(true)
+    expectRows(absent)
+    precondition(turbo.state == .on && turbo.isEnabled && turbo.toolTip==model.turboSummary)
+    menu.performActionForItem(at:menu.index(of:turbo))
+    precondition(model.previewTurboRequest==false && model.turboDisabled==true && turbo.state == .on)
+    model.busy=true
+    expectRows(absent)
+    precondition(!turbo.isEnabled && turbo.state == .on)
+    model.busy=false
+    model.previewTurbo(nil)
+    expectRows(absent)
+    precondition(!turbo.isEnabled && turbo.state == .off && model.number==73)
+    precondition(model.previewPowerRequest==nil && model.previewStartupRequest==nil)
     model.inspectTable()
     precondition(model.previewActions.isEmpty)
     expectRows(ready)
@@ -194,7 +221,7 @@ func exerciseCompatibility(delegate:Delegate) {
     if original.supported, SystemInfo.revision != nil, SystemInfo.text("kern.bootsessionuuid") != nil {
         model.exerciseSwitchReports()
     }
-    print("Passed runtime menu recovery, read-only override inspection, sheet sizing, dial preservation and wake checks.")
+    print("Passed Turbo Boost menu routing, runtime menu recovery, read-only override inspection, sheet sizing, dial preservation and wake checks.")
     fflush(stdout)
     exit(0)
 }

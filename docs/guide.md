@@ -94,6 +94,16 @@ Open ShiftControl to see the saved setting. The boot record identifies the saved
 - `/Library/PrivilegedHelperTools/local.shiftcontrol.intel.restore`
 - `/private/var/db/local.shiftcontrol.intel/` containing the verified profile and lock
 
+## Disable Turbo Boost
+
+Starting with build 17, turn on **Disable Turbo Boost** in the dashboard’s bottom row or select it in the menu bar. A checkmark means the base speed cap is active. Each change requests administrator approval. Both controls read the same live setting. The CPU limit shows the lowest active ceiling, while CPU frequency shows the measured speed. A sample spanning a change may include time at the previous speed.
+
+The switch sets the macOS XCPM soft maximum to the processor’s base frequency. The CPU can still slow down when idle. Turning the switch off restores the normal maximum and lets macOS decide when to boost. This leaves the processor’s hardware Turbo Boost bit, EPP, power assignments, Low Power Mode and thermal protections alone.
+
+The cap applies to battery and AC, including when you quit the app. A restart clears it. Boot restore and Auto Switch manage EPP only. If macOS resets the limit, the switch reflects the new reading the next time you open the menu or dashboard. If a change cannot be verified, check the switch again before retrying. Restart to clear a lingering cap.
+
+ShiftControl checks the processor’s base and maximum speeds against macOS and confirms the live limits before and after each change. A temporary root-owned record under `/private/var/run` identifies the cap for this boot. ShiftControl declines to lift another tool’s cap. If the switch is unavailable, hover over it for the reason. Legacy and Classic remain read-only.
+
 ## Live monitoring and Low Power Mode
 
 Low Power Mode requires macOS 12 or later and detectable power profiles for both sources. The **Low Power Mode** switch and menu command change the saved setting for the current power source only. The battery profile and AC adapter profile are independent. If the charger changes while the approval dialog is open, the helper checks the source again and cancels a stale request. The setting persists across restarts. Choosing **Apple defaults** restores EPP only. [Apple explains power modes for battery and AC](https://support.apple.com/en-us/101613).

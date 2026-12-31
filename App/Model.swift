@@ -56,6 +56,10 @@ final class Dashboard: ObservableObject {
     @Published var source = SystemInfo.battery().display
     @Published var thermal = ProcessInfo.processInfo.thermalState
     @Published var lowPower = SystemInfo.livePower ?? false
+    @Published private var turbo=TurboStatus.current()
+    var turboDisabled:Bool? { turbo.disabled }
+    var turboSummary:String { turbo.summary }
+    var canChangeTurbo:Bool { turboDisabled != nil && !busy && !editingPresets }
     var canChangePower:Bool { access.lowPowerSupported && SystemInfo.livePower != nil && supply != nil && !busy }
     var powerSummary:String {
         guard access.lowPowerSupported else {return "Low Power Mode is unavailable on this Mac or macOS version."}
@@ -72,6 +76,13 @@ final class Dashboard: ObservableObject {
     @Published var history=History()
     private let live=LiveMonitor()
     #if SNAPSHOT
+    var previewTurboRequest:Bool?
+    private var simulatedTurbo=false
+    func previewTurbo(_ disabled:Bool?) {
+        simulatedTurbo=true
+        turbo=disabled.map { .available(base:2300,peak:4800,disabled:$0) } ?? .unavailable("Turbo Boost unavailable.")
+        previewTurboRequest=nil
+    }
     var previewPowerRequest:Bool?
     var previewStartupRequest:Bool?
     var previewSwitchRequests = [PowerRules?]()
@@ -228,6 +239,7 @@ final class Dashboard: ObservableObject {
             guard let self else {return}
             let stamp=SwitchReport.lastWake ?? Date().timeIntervalSince1970
             self.observeWake(stamp)
+            self.refreshPower(mark:false)
             self.requestSupportRefresh(checkPower:true)
         }
         #endif
@@ -462,8 +474,21 @@ final class Dashboard: ObservableObject {
             }
         }
         if lowPower != saver { lowPower=saver }
-        let ratio=SystemInfo.int(saver ? "machdep.xcpm.lpm_plimit_max_100mhz_ratio" : "machdep.xcpm.soft_plimit_max_100mhz_ratio")
-        let limit=ratio.flatMap { (1...60).contains($0) ? $0 : nil }
+        #if SNAPSHOT
+        if simulatedTurbo {return}
+        #endif
+        let current=TurboStatus.current()
+        if turbo != current {
+            if mark,let disabled=current.disabled,turbo.disabled != nil {
+                history.mark(disabled ? "Turbo off" : "Turbo allowed")
+            }
+            turbo=current
+        }
+        var limits=["soft","hard"]
+        if saver { limits.append("lpm") }
+        if SystemInfo.int("machdep.xcpm.tuib_enabled")==1 { limits.append("tuib") }
+        let limit=limits.compactMap { SystemInfo.int("machdep.xcpm."+$0+"_plimit_max_100mhz_ratio") }
+            .filter { (1...60).contains($0) }.min()
         if cap != limit { cap=limit }
     }
     private func waitForSwitch(_ value:Int) {
@@ -695,6 +720,39 @@ final class Dashboard: ObservableObject {
                     self.note="Auto Switch restarted. macOS reported EPP \(r.value)."
                 case .failure(ControlError.cancelled): self.note="Authorization cancelled."
                 case .failure(let error): self.trouble=error.localizedDescription
+                }
+            }
+        }
+        #endif
+    }
+    func setTurboDisabled(_ disabled:Bool) {
+        guard canChangeTurbo,turboDisabled != disabled else { return }
+        #if SNAPSHOT
+        previewTurboRequest=disabled
+        #else
+        let before=turbo
+        refreshPower()
+        guard turbo==before else {
+            trouble="The CPU limit changed. Check the switch and try again."
+            return
+        }
+        busy=true
+        note=nil
+        trouble=nil
+        DispatchQueue.global(qos:.userInitiated).async {
+            let result=Result { try Admin.setTurboDisabled(disabled,from:before) }
+            DispatchQueue.main.async {
+                self.refreshPower()
+                self.busy=false
+                switch result {
+                case .success:
+                    guard self.turboDisabled==disabled else {
+                        self.trouble="Could not confirm the live CPU limit. Check the Turbo Boost switch."
+                        return
+                    }
+                    self.note=disabled ? "Turbo Boost disabled. CPU capped at base speed." : "Turbo Boost allowed. Normal CPU limit restored."
+                case .failure(ControlError.cancelled):self.note="Authorization cancelled."
+                case .failure(let error):self.trouble=error.localizedDescription
                 }
             }
         }

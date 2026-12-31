@@ -3,6 +3,8 @@
 #include <unistd.h>
 int main(int argc, char **argv){
     if(geteuid()==0) return 1;
+    if(argc==2 && !strcmp(argv[1],"turbo-disable")) { puts("TURBO capped 2300 800"); return 0; }
+    if(argc==2 && !strcmp(argv[1],"turbo-restore")) { puts("TURBO normal 4800 800"); return 0; }
     if(argc==2 && !strcmp(argv[1],"inspect-table")) {
         puts("TABLE 120 128 128 0 128 128 128 128 128 5"); return 0;
     }

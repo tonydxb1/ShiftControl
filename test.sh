@@ -19,6 +19,8 @@ xcrun clang "${flags[@]}" -DSTARTUP_FIXTURE -DSHIFT_STARTUP Tests/TransactionTes
 for fixture in "${fixtures[@]}"; do Build/BootTests "$fixture"; Build/SaveTests "$fixture"; done
 xcrun clang -std=gnu11 -Wall -Wextra -Werror -O2 Tests/PowerTests.c -o Build/PowerTests
 Build/PowerTests
+xcrun clang "${flags[@]}" Tests/TurboTests.c -framework CoreFoundation -framework IOKit -o Build/TurboTests
+Build/TurboTests
 xcrun swiftc -target x86_64-apple-macos11 -module-cache-path Build/modules App/History.swift App/Frequency.swift App/CPUTemperature.swift Tests/HistoryTests.swift -o Build/HistoryTests
 Build/HistoryTests
 xcrun clang -target x86_64-apple-macos11 -Wall -Wextra -Werror -c Tests/FakeCapability.c -o Build/FakeCapability.o

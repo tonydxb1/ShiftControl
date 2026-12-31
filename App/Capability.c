@@ -1,6 +1,19 @@
 #include "Capability.h"
 #include "../Helper/Platform.h"
 #include "../Helper/PowerSettings.h"
+#include "../Helper/Turbo.h"
+
+const char *shiftTurboStatus(int *baseMHz,int *peakMHz,int *disabled) {
+    TurboState t={0};
+    const char *reason=readTurbo(&t);
+    if (reason) return reason;
+    if (t.soft.maxMHz==t.baseMHz && !ownsTurboLimit(t))
+        return "A base speed limit is already active. ShiftControl cannot remove a limit it didn’t set.";
+    *baseMHz=(int)t.baseMHz;
+    *peakMHz=(int)t.hard.maxMHz;
+    *disabled=t.soft.maxMHz==t.baseMHz;
+    return NULL;
+}
 
 bool shiftIntelNotebook(void) { return intelNotebook(); }
 bool shiftPowerSupported(void) {
