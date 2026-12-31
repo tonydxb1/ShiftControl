@@ -1,5 +1,7 @@
 # ShiftControl 1.8 user guide
 
+Using the 1.9 beta? See the [build 17 guide with screenshots, battery presets and Turbo Boost instructions](build-17.md).
+
 A native, independent macOS utility for the Intel Core i9-9880H in a MacBookPro16,1 running macOS Ventura 13.7.8, build 22H730. The controls use a private, version-specific XCPM interface. They stay disabled on unverified configurations, including after a macOS update changes the build number.
 
 ## Menu bar
