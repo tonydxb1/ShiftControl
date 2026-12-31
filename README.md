@@ -7,7 +7,7 @@
 <p align="center">Set Intel Speed Shift preferences from the macOS menu bar.</p>
 
 <p align="center">
-  <a href="https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta"><strong>Download 1.9 beta · build 16</strong></a> ·
+  <a href="https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta"><strong>Download 1.9 beta · build 17</strong></a> ·
   <a href="https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml">Report a test result</a> ·
   <a href="docs/guide.md">User guide</a>
 </p>
@@ -16,23 +16,23 @@
 
 | macOS on your Intel MacBook Pro | Download one ZIP | First test |
 | --- | --- | --- |
-| **11 Big Sur or newer** | [**ShiftControl 1.9 beta · build 16**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-1.9-beta-16-Intel.zip) | Run **Check Compatibility.command**. Then try the dashboard and menu bar. |
+| **11 Big Sur or newer** | [**ShiftControl 1.9 beta · build 17**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-1.9-beta-17-Intel.zip) | Run **Check Compatibility.command**. Then try the dashboard and menu bar. |
 | **10.5 Leopard through 10.15 Catalina** | [**Legacy · build 6**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-6-Intel.zip) | Open the native monitor and click the CPU percentage. The same app covers 32-bit Core Duo and 64-bit Intel. |
 | **10.5 or 10.6 only, if Legacy won’t start** | [**Classic · build 5**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Classic-5-CoreDuo.zip) | Try the fallback monitor. It needs Apple’s system Python 2 and PyObjC. |
 
 [How to test and report your results](docs/release-1.9-beta.md) · [Model compatibility](docs/compatibility.md) · [Older Intel monitors](Legacy/README.md)
 
-**Development build 17** adds [Disable Turbo Boost](docs/guide.md#disable-turbo-boost) to the dashboard and menu bar on eligible Intel MacBook Pros. Build 16 remains the public download above.
+**Build 17** adds [Disable Turbo Boost](docs/guide.md#disable-turbo-boost) to the dashboard and menu bar on eligible Intel MacBook Pros. Turn it on to cap the CPU at its base frequency on both battery and AC. Turn it off to allow boosting again. Each change requires administrator approval. A restart clears the cap. EPP and Low Power Mode stay unchanged.
 
-**Build 16** retries the initial read if macOS is still loading its CPU policy at startup. It clears stale EPP confirmations after wake, preserves manual overrides and checks workload scales on MacBookPro15,4 and 16,3 before allowing a change. When macOS overrides EPP, writes pause and eligible Macs can use **Inspect workload table** to view the underlying settings.
+The EPP helper retries the initial read if macOS is still loading its CPU policy at startup. It clears stale EPP confirmations after wake, preserves manual overrides and checks workload scales on MacBookPro15,4 and 16,3 before allowing a change. When macOS overrides EPP, writes pause and eligible Macs can use **Inspect workload table** to view the underlying settings.
 
 **Legacy 6** checks recovering CPU temperature sensors on the next sample and shows the CPU speed limit when macOS reports one. Legacy and Classic are read-only monitors. Physical testing on a Core Duo is still needed.
 
-**Testing status** — Build 16 passed read-only checks on an i9-9880H MacBookPro16,1 running Ventura 13.7.8 (22H730). EPP writes were simulated across 41 Apple profiles for 14 candidate model identifiers. Only the earlier build 12 has passed a live write and restore on that one configuration. See the [testing notes](docs/compatibility.md#evidence-for-this-beta).
+**Testing status** — On a MacBookPro16,1 with an i9-9880H running Ventura 13.7.8 (22H730), the new cap held at 2.30 GHz under load and the original 4.80 GHz ceiling was restored. Other Macs still need testing. EPP writes were simulated across 41 Apple profiles for 14 candidate model identifiers. Only the earlier build 12 has passed a live EPP write and restore on that configuration. See the [testing notes](docs/compatibility.md#evidence-for-this-beta).
 
 The [stable 1.8 release](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.8) targets that exact i9 configuration.
 
-![ShiftControl dashboard with an EPP dial, three editable presets, CPU load, frequency and temperature](docs/dashboard.png)
+![Build 17 dashboard with the Disable Turbo Boost switch at bottom right, below the CPU temperature chart](docs/dashboard.png)
 
 *The dashboard shows an example setup with live readings. You can edit all three presets.*
 
@@ -40,11 +40,11 @@ The [stable 1.8 release](https://github.com/tonydxb1/ShiftControl/releases/tag/v
 | --- | ---: | ---: | --- |
 | Performance | 0 | 128 | Plugged in |
 | Balanced | 128 | 160 | Manual |
-| Efficiency | 255 | 185 | On battery |
+| Efficiency | 255 | 180 | On battery |
 
 ## What it does
 
-ShiftControl sets Intel Speed Shift’s **Energy Performance Preference (EPP)** from 0 to 255. Lower values favor performance. Higher values favor efficiency. The CPU can still boost under load.
+ShiftControl sets Intel Speed Shift’s **Energy Performance Preference (EPP)** from 0 to 255. Lower values favor performance. Higher values favor efficiency. The CPU can still boost under load unless a separate limit prevents it.
 
 - Edit **Performance**, **Balanced** and **Efficiency**, then assign a preset to battery or charger power.
 - Watch CPU frequency, temperature and per-thread load. Charts mark adjustments and compare readings before and after each change.

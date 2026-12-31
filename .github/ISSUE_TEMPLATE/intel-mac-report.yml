@@ -14,7 +14,7 @@ body:
     attributes:
       label: Which build did you try?
       options:
-        - ShiftControl 1.9 beta (build 16)
+        - ShiftControl 1.9 beta (build 17)
         - Legacy build 6 (Intel 32-bit and 64-bit)
         - Classic build 5 (system Python)
         - Earlier ShiftControl beta (include the build number below)
@@ -29,6 +29,7 @@ body:
       options:
         - Read-only report completed
         - Everything I tried worked
+        - Disable Turbo Boost was unavailable or did not work as expected
         - EPP was unavailable or disabled
         - A sensor was missing or looked wrong
         - The app or compatibility check would not start
@@ -39,7 +40,7 @@ body:
     id: compatibility
     attributes:
       label: Compatibility report or Mac details
-      description: For build 16, paste the reviewed output of Check Compatibility.command. For Legacy, Classic or a blocked launch, enter the Mac model, CPU and macOS version with build number if known.
+      description: For build 17, paste the reviewed output of Check Compatibility.command. For Legacy, Classic or a blocked launch, enter the Mac model, CPU and macOS version with build number if known.
       placeholder: "MacBookPro16,1 · Core i9-9880H · macOS 13.7.8 (22H730)"
       render: text
     validations:
@@ -50,6 +51,11 @@ body:
       label: What did you observe?
       description: Did CPU load, power source, temperature and any available GHz reading update? Include the exact error or disabled reason. For Legacy 6, note any CPU speed limit percentage separately from GHz. If Legacy failed to launch, tell us whether Classic worked.
       placeholder: "On battery, load and temperature updated. Active speed stayed unavailable for 30 seconds."
+  - type: textarea
+    id: turbo
+    attributes:
+      label: Disable Turbo Boost (optional)
+      description: For build 17, share the Turbo Boost line from the report or the reason shown when you hover over an unavailable control. If you tried the switch, did the dashboard and menu agree? Include CPU limit and measured GHz before, during and after the test. No settings changes are required.
   - type: textarea
     id: power
     attributes:

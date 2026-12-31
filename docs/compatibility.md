@@ -6,11 +6,11 @@
 ./ShiftControl.app/Contents/MacOS/ShiftControl --compatibility
 ```
 
-[Public beta • build 16](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
+[Public beta • build 17](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result on GitHub](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml)
 
-The current downloads are **1.9 (16)**, **Legacy 6** and **Classic 5**.
+The current downloads are **1.9 (17)**, **Legacy 6** and **Classic 5**.
 
-**Development build 17** adds the [Disable Turbo Boost switch](guide.md#disable-turbo-boost). Its availability is checked independently of EPP. On the i9-9880H MacBookPro16,1 with Ventura 13.7.8 (22H730), a short single-threaded workload exceeded 4 GHz before and after the test. Nine consecutive half-second samples settled at 2.304 GHz with the 2300 MHz cap. The helper restored the 4800 MHz maximum, preserved the 800 MHz minimum and left the EPP profile revision and Low Power Mode unchanged. Other processors and macOS builds still need hardware testing.
+**Build 17** adds the [Disable Turbo Boost switch](guide.md#disable-turbo-boost). Its availability is checked independently of EPP. Look for the **Turbo Boost** line in the report. If the switch is unavailable, hover over it to see why.
 
 Select the build you tried in the report form and include its number in the title. Please include successful results, too. A read-only report is enough. If the check cannot run, share your model, CPU, macOS version and the exact message you saw. GitHub issues are public.
 
@@ -68,7 +68,7 @@ The 41 frequency vectors also matched the corresponding files in this [July 2022
 
 1. **Check compatibility.** Review the local report before sharing. A useful report includes the Mac identifier, CPU, OS build, displayed reason or candidate result, and whether frequency and temperature appeared.
 2. **Check the app.** Quit any other running copy first. Open the dashboard and menu. Verify that CPU load updates and missing sensors show as unavailable. Record any reason shown for disabled EPP controls.
-3. **Optionally inspect the live table.** Both checks below require administrator approval. Leave Apply, Auto Switch, boot restore and Low Power Mode alone for a read-only evaluation.
+3. **Optionally inspect the live table.** Both checks below require administrator approval. Leave Disable Turbo Boost, Apply, Auto Switch, boot restore and Low Power Mode alone for a read-only evaluation.
    - If macOS controls EPP, build 14 or later may offer **Inspect workload table…**. Record the override separately from the eight underlying settings or share the exact error. The override can mask those settings. Stop here while controls are unavailable.
    - If **Read EPP** is available, use it once and record the result or complete error. Stop if the read failed.
 4. **For an optional write test**, save work first. The helper uses a private macOS interface. On a Mac with no automatic power utility active, run the helper's `check` command below. It changes only the global EPP by one step, verifies the other fields, restores the initial policy and checks it again. A successful line includes `TESTED` and `RESTORED`. Read EPP again. If recovery cannot be verified, stop testing, disable any automatic EPP services and restart to reload Apple's policy.
@@ -79,7 +79,14 @@ sudo ./ShiftControl.app/Contents/Helpers/ShiftHelper check
 
 Only run an administrator command for code you trust. No administrator command is needed to generate the report. Do not send passwords, account names, full system reports or serial numbers. A change in GHz alone cannot establish that an EPP value took effect.
 
+## Optional Turbo Boost test for build 17
+
+The read-only report is enough. If you choose to test the cap, keep your workload, power source, EPP and Low Power Mode steady. Record **CPU limit** and **CPU frequency** separately. If the switch starts off, turn it on in the dashboard and check for the menu checkmark. Allow a few seconds for the readings to settle. Turn it off in the menu and verify that the original limit returns. Each change requires administrator approval. If the app cannot confirm the result, stop and check the switch again. Restart to clear a lingering cap.
+
 ## Evidence for this beta
+
+- **Build 17 hardware test.** On a MacBookPro16,1 with an i9-9880H running Ventura 13.7.8 (22H730), a short single-threaded workload exceeded 4 GHz before and after the test. Nine consecutive half-second samples settled at 2.304 GHz with the 2300 MHz cap. The helper restored the 4800 MHz maximum, preserved the 800 MHz minimum and left the EPP profile revision and Low Power Mode unchanged. Other processors and macOS builds still need hardware testing. The preview passed both Turbo Boost actions and menu checks. Some unrelated dial and button tests were inconclusive when the preview lost focus.
+- **Build 17 simulated checks.** Tests covered both directions, conflicting limits, unknown interface versions, stale records, failed writes and readback retries. The EPP suite used all 256 values across 41 Apple profiles.
 
 - **Build 16 on the physical MacBookPro16,1.** The extracted read-only report found three valid Apple vectors and returned active speed across 16 threads and a TCXC temperature. The preview passed its menu, wake and override tests. The unprivileged AppleScript tests passed with a fake helper. No build 16 CPU write, physical restart or helper installation was attempted.
 - **Build 16 startup and profile checks.** In the simulated MacBookPro13,1 startup test, one failed read or a table reload during the first two reads left the earlier helper at the factory value of 128. Build 16 opened the device again and restored 185 with one write. Separate tests check that a newer same-boot setting wins, that a wake stops the retry and that a failed write cannot restart the boot attempt. Tests on the four MacBookPro15,4 and 16,3 fixtures accepted all eight consistent workload scale combinations and rejected all 24 mixed combinations before writing. These tests use a simulated CPU.
