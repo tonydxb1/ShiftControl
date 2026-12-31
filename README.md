@@ -16,13 +16,15 @@
 
 | macOS on your Intel MacBook Pro | Download one ZIP | First test |
 | --- | --- | --- |
-| **11 Big Sur or newer** | [**ShiftControl 1.9 beta · build 16**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-1.9-beta-16-Intel.zip) | Run **Check Compatibility.command**. Then try the dashboard and menu bar. |
+| **11 Big Sur or newer** | [**ShiftControl 1.9 beta · build 17**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-1.9-beta-17-Intel.zip) | Run **Check Compatibility.command**. Then try the dashboard and menu bar. |
 | **10.5 Leopard through 10.15 Catalina** | [**Legacy · build 6**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Legacy-6-Intel.zip) | Open the native monitor and click the CPU percentage. The same app covers 32-bit Core Duo and 64-bit Intel. |
 | **10.5 or 10.6 only, if Legacy won’t start** | [**Classic · build 5**](https://github.com/tonydxb1/ShiftControl/releases/download/v1.9-beta/ShiftControl-Classic-5-CoreDuo.zip) | Try the fallback monitor. It needs Apple’s system Python 2 and PyObjC. |
 
 [Testing instructions and release notes](https://github.com/tonydxb1/ShiftControl/releases/tag/v1.9-beta) · [Report a result](https://github.com/tonydxb1/ShiftControl/issues/new?template=intel-mac-report.yml) · [Model compatibility](https://github.com/tonydxb1/ShiftControl/blob/v1.9-beta/docs/compatibility.md)
 
-**Build 16** improves EPP restoration at startup and clears stale confirmations after wake. It offers Speed Shift controls on eligible Intel hardware. **Legacy 6** recovers temperature readings more quickly and shows the macOS CPU speed limit when available. Legacy and Classic are read-only monitors.
+**Build 17** adds [Disable Turbo Boost](https://github.com/tonydxb1/ShiftControl/blob/v1.9-beta/docs/guide.md#disable-turbo-boost) to the dashboard and menu bar on eligible Intel MacBook Pros. Turn it on to cap the CPU at its base frequency on both battery and AC. Turn it off to allow boosting again. Each change requires administrator approval. A restart clears the cap. EPP and Low Power Mode stay unchanged.
+
+**Legacy 6** recovers temperature readings more quickly and shows the macOS CPU speed limit when available. Legacy and Classic are read-only monitors.
 
 The basic check requires no administrator password, changes no power settings and uploads nothing. These builds are experimental and have no Apple notarization. Physical testing is still needed on other models. [Read the upgrade instructions](https://github.com/tonydxb1/ShiftControl/blob/v1.9-beta/docs/guide.md#before-upgrading-or-uninstalling) if you already use Auto Switch or boot restore.
 
